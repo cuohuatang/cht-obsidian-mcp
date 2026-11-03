@@ -501,6 +501,39 @@ def _build_app(transport: str, path: str):
         with _UserCtx(login):
             return _JSON({"ok": True, "report": _harness.self_doctor()})
 
+    async def _app_corrections(request):
+        """纠错本（Self Improving 式错题本）：GET 列出历史纠正/教训，POST 记一笔并立即推送。
+
+        与 cht-obsidian V0.2 的纠错台账(cm_correction_log) + 踩坑本(cm_lesson_add) 同源，
+        这里只是把后端能力搬上 WebUI——用户可在此看到「你纠正过它 / 下次它自动做到」。
+        """
+        login = _read_cookie(request)
+        if not login:
+            return _JSON({"error": "未登录"}, status_code=401)
+        _last_seen[login] = _time.time()
+        from cut_obsidian_mcp.modules import corrections as _corr
+        from cut_obsidian_mcp.modules import lessons as _lesson
+        from cut_obsidian_mcp.storage import vault as _vault
+        if request.method == "POST":
+            body = _json.loads(await request.body() or b"{}")
+            text = (body.get("correction") or "").strip()
+            if not text:
+                return _JSON({"error": "纠正内容为空"}, status_code=400)
+            cfg = _load_user_cfg(login)
+            if not cfg.get("repo"):
+                return _JSON({"error": "请先在「出库」页绑定 GitHub 仓库，纠正记录才能推送"}, status_code=400)
+            sev = body.get("severity") or "medium"
+            cat = (body.get("category") or "").strip() or None
+            with _UserCtx(login):
+                r = _corr.log(text, severity=sev, category=cat, agent="web")
+                from cut_obsidian_mcp.modules import github_sync as _gh2
+                pushed = _gh2.push(message=f"correction by {login}")
+            return _JSON({"ok": True, "note": r, "pushed": pushed})
+        with _UserCtx(login):
+            corr = _vault.recent(kind="correction", top_k=50)
+            les = _vault.recent(kind="lesson", top_k=50)
+        return _JSON({"ok": True, "corrections": corr, "lessons": les})
+
     # ── 管理总览（管理员口令） ──
     async def _admin_page(request):
         return FileResponse(_Path(__file__).parent / "admin.html", media_type="text/html")
@@ -556,6 +589,7 @@ def _build_app(transport: str, path: str):
         Route("/api/app/import", _app_import, methods=["POST"]),
         Route("/api/app/key", _app_key, methods=["POST"]),
         Route("/api/app/doctor", _app_doctor, methods=["GET"]),
+        Route("/api/app/corrections", _app_corrections, methods=["GET", "POST"]),
         Route("/admin", _admin_page, methods=["GET"]),
         Route("/api/admin/users", _admin_users, methods=["GET"]),
         Route("/api/admin/doctor", _admin_doctor, methods=["GET"]),

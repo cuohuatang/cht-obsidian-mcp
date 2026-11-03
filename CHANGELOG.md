@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 0.6.1 · 2026-11-03
+**新增（Self Improving 错题本 · WebUI 化）**
+- 用户控制台新增第三张主页卡片「🩹 纠错本 · Self Improving」与对应视图，直接映射抖音推广的 Self Improving 技能：
+  - 左栏「📌 你纠正过它」：可视化历史纠正（标题列表 + 严重度选择：高=常驻生效 / 中 / 低）
+  - 右栏「✅ 下次它自动做到」：已沉淀的纠正/教训，开工前 AI 自动注入套用
+  - 视频同款文案：「相当于给 AI 看了个错题本，纠正一次永久生效」
+- 新增 `/api/app/corrections`（GET 列出 + POST 记一笔并立即推送），按用户隔离、复用 V0.2 纠错台账 `cm_correction_log` + 踩坑本 `cm_lesson_add` 引擎，未绑仓库时返回明确 400
+- 说明：Self Improving 的核心能力（结构化纠正 + 永久生效 + 开工自动套用）cht-obsidian 自 V0.2 即内置（纠错台账 AgentRecall 式 + 踩坑本 errlore 式），本次为将其搬到 WebUI 让用户可见可用
+
 ## 0.6.0 · 2026-10-25
 **新增（Harness² 嫁接）**
 - 移植 cuohuatang/harness2（Apache-2.0，Google Research Harness² 框架的 MCP 封装）为内置模块 `modules/harness.py`：

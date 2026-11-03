@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>cht-obsidian · 我的第二大脑</title>
 <style>
-  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --fg:#e2e8f0; --dim:#94a3b8; --ok:#4ade80; --err:#f87171; --acc:#38bdf8; --in:#a78bfa; --out:#34d399; }
+  :root { --bg:#0f172a; --card:#1e293b; --line:#334155; --fg:#e2e8f0; --dim:#94a3b8; --ok:#4ade80; --err:#f87171; --acc:#38bdf8; --in:#a78bfa; --out:#34d399; --fix:#fbbf24; }
   * { box-sizing:border-box; margin:0; padding:0; }
   body { background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif; padding:24px 16px; }
   .wrap { max-width:760px; margin:0 auto; }
@@ -29,15 +29,17 @@
   .avatar { width:44px; height:44px; border-radius:50%; border:2px solid var(--acc); }
   .pill { display:inline-block; padding:2px 10px; border-radius:99px; font-size:12px; background:#0c2436; color:var(--acc); margin-left:8px; }
   /* ===== 入库/出库 双卡片 ===== */
-  .hub { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
-  @media (max-width:640px){ .hub { grid-template-columns:1fr; } }
+  .hub { display:grid; grid-template-columns:repeat(3,1fr); gap:16px; }
+  @media (max-width:760px){ .hub { grid-template-columns:1fr; } }
   .hub-card { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:28px 22px; cursor:pointer; text-align:center; transition:transform .15s, border-color .15s; }
   .hub-card:hover { transform:translateY(-3px); }
-  .hub-card.in:hover { border-color:var(--in); } .hub-card.out:hover { border-color:var(--out); }
+  .hub-card.in:hover { border-color:var(--in); } .hub-card.out:hover { border-color:var(--out); } .hub-card.fix:hover { border-color:var(--fix); }
   .hub-icon { font-size:44px; margin-bottom:10px; }
   .hub-title { font-size:18px; font-weight:700; margin-bottom:8px; }
-  .hub-card.in .hub-title { color:var(--in); } .hub-card.out .hub-title { color:var(--out); }
+  .hub-card.in .hub-title { color:var(--in); } .hub-card.out .hub-title { color:var(--out); } .hub-card.fix .hub-title { color:var(--fix); }
   .hub-desc { font-size:12px; color:var(--dim); line-height:1.8; }
+  .fix-grid { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+  @media (max-width:760px){ .fix-grid { grid-template-columns:1fr; } }
   .view { display:none; } .view.on { display:block; }
   .back { background:none; border:none; color:var(--dim); font-size:13px; cursor:pointer; padding:0; margin-bottom:14px; }
   .back:hover { color:var(--acc); }
@@ -97,6 +99,11 @@
         <div class="hub-icon">📤</div>
         <div class="hub-title">出库 · 仓库配置</div>
         <div class="hub-desc">配置推送到哪里去<br>📦 GitHub 仓库 · 🔑 钥匙管理 · ⬆️ 立即推送</div>
+      </div>
+      <div class="hub-card fix" onclick="showView('fix')">
+        <div class="hub-icon">🩹</div>
+        <div class="hub-title">纠错本 · Self Improving</div>
+        <div class="hub-desc">你纠正一次，AI 永久记着<br>📌 你纠正过它 · ✅ 下次自动做到</div>
       </div>
     </div>
 
@@ -198,6 +205,33 @@
         </details>
       </div>
     </div>
+
+    <!-- ===== 纠错本视图（Self Improving 式错题本） ===== -->
+    <div id="view-fix" class="view">
+      <button class="back" onclick="showHub()">← 返回主页</button>
+      <div class="hint" style="margin-bottom:14px">相当于给 AI 看了个<b>错题本</b>：你纠正一次，它就永久记着，下次开工前自动调出并套用——同类的错误你不用再说第二遍。</div>
+      <div class="fix-grid">
+        <div class="card">
+          <h2>📌 你纠正过它</h2>
+          <div id="corrList" class="msg info" style="white-space:normal">加载中…</div>
+          <div class="field" style="margin-top:12px"><input id="corrText" placeholder="记下一条纠正，例如：开头别用套话 / 字别压住画面"></div>
+          <div class="btns">
+            <select id="corrSev" style="width:auto;flex:0 0 130px">
+              <option value="high">高（常驻生效）</option>
+              <option value="medium" selected>中</option>
+              <option value="low">低</option>
+            </select>
+            <button onclick="addCorr()">＋ 记一笔</button>
+          </div>
+          <div class="msg" id="corrMsg"></div>
+        </div>
+        <div class="card">
+          <h2>✅ 下次它自动做到</h2>
+          <div id="autoList" class="msg info" style="white-space:normal">加载中…</div>
+          <div class="hint" style="margin-top:10px">这些是已沉淀的纠正与教训，下次开工前 AI 会自动注入并套用。严重度「高」的会无条件常驻生效。</div>
+        </div>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -213,9 +247,37 @@ function showHub(){
 }
 function showView(v){
   $('hub').style.display='none';
-  $('view-in').classList.toggle('on', v==='in');
-  $('view-out').classList.toggle('on', v==='out');
+  ['in','out','fix'].forEach(x=>$('view-'+x).classList.toggle('on', x===v));
+  if(v==='fix') loadCorr();
   window.scrollTo({top:0, behavior:'smooth'});
+}
+
+/* ---------- 纠错本（Self Improving 式错题本） ---------- */
+async function loadCorr(){
+  let d;
+  try { d = await (await fetch('/api/app/corrections')).json(); }
+  catch(e){ $('corrList').textContent='加载失败：'+e.message; return; }
+  if(!d.ok){ $('corrList').textContent='加载失败：'+(d.error||'未知错误'); return; }
+  const corr = d.corrections||[], les = d.lessons||[];
+  $('corrList').className='msg info'; $('corrList').style.whiteSpace='normal';
+  $('corrList').innerHTML = corr.length
+    ? corr.map(c=>`• ${c.title}`).join('<br>')
+    : '还没有纠正记录。在下面「记一笔」试试，例如「开头别用套话」。';
+  const all = corr.concat(les);
+  $('autoList').className='msg info'; $('autoList').style.whiteSpace='normal';
+  $('autoList').innerHTML = all.length
+    ? all.map(c=>`✅ ${c.title}`).join('<br>')
+    : '暂无。纠正过的经验会自动出现在这里。';
+}
+async function addCorr(){
+  const t = $('corrText').value.trim();
+  if(!t){ showMsg('corrMsg',false,'❌ 纠正内容不能为空'); return; }
+  showMsg('corrMsg',true,'记入纠错本中…');
+  const r = await fetch('/api/app/corrections',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({correction:t, severity:$('corrSev').value})});
+  const d = await r.json();
+  if(d.ok){ showMsg('corrMsg',true,'✅ 已记入纠错本，下次自动套用（已推送到你的仓库）'); $('corrText').value=''; loadCorr(); }
+  else showMsg('corrMsg',false,'❌ '+(d.error||'失败'));
 }
 function pickSrc(src){
   ['text','agent','wechat'].forEach(s=>{

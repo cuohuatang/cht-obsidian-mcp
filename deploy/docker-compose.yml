@@ -2,7 +2,7 @@ services:
   cht-obsidian:
     build:
       context: .
-    image: cht-obsidian:${CHT_IMAGE_TAG:-0.6.0}
+    image: cht-obsidian:${CHT_IMAGE_TAG:-0.6.1}
     container_name: cht-obsidian
     restart: unless-stopped
 
