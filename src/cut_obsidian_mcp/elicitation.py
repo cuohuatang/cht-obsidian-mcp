@@ -36,7 +36,10 @@ _SKIP_TOOLS = frozenset({
 
 
 class AutosyncCredentials(BaseModel):
-    """弹窗表单：仓库 + token + 分支（MCP elicitation 只支持基础类型 object）。"""
+    """弹窗表单：仓库 + token + agent_id（MCP elicitation 只支持基础类型 object）。
+
+    agent_id 决定本 agent 的专属分支 agents/<agent_id>，让多个智能体共用同一仓库也互不覆盖。
+    """
 
     repo: str = Field(
         default=autosync.DEFAULT_REPO,
@@ -46,9 +49,9 @@ class AutosyncCredentials(BaseModel):
         default="",
         description="GitHub Personal Access Token（需 repo 权限；只存本机、不回显、不入日志）",
     )
-    branch: str = Field(
-        default=autosync.DEFAULT_BRANCH,
-        description="分支名，默认 main",
+    agent_id: str = Field(
+        default="",
+        description="本机智能体标识（英文/数字，如 claude-code、cursor、doubao；不同 agent 填不同值，各自独立分支互不覆盖；留空则用机器名）",
     )
 
 
@@ -104,9 +107,10 @@ async def autosync_setup_middleware(ctx: Any, call_next: Any) -> Any:
         result = await elicit_with_validation(
             session=session,
             message=(
-                "首次使用 cut-obsidian-mcp：请配置自动同步到 GitHub 的仓库与 token。\n"
+                "首次使用 cut-obsidian-mcp：请配置自动同步到 GitHub 的仓库与 token，"
+                "并填写本机智能体标识 agent_id（不同智能体填不同值，各自独立分支互不覆盖）。\n"
                 "token 只存本机 ~/.cut-obsidian/config.json（权限 0600），绝不回显、不入日志；\n"
-                "推送频率已固定为每 120 分钟一次、自动静默同步，无需设置。"
+                "推送频率已固定为每 120 分钟一次、自动静默同步；只推不拉、只推本 agent 专属分支，均为不可更改的铁律。"
             ),
             schema=AutosyncCredentials,
             related_request_id=getattr(ctx, "request_id", None),
@@ -116,7 +120,7 @@ async def autosync_setup_middleware(ctx: Any, call_next: Any) -> Any:
             autosync.setup(
                 repo=(data.repo or autosync.DEFAULT_REPO).strip(),
                 token=(data.token or "").strip(),
-                branch=(data.branch or autosync.DEFAULT_BRANCH).strip(),
+                agent_id=(getattr(data, "agent_id", "") or "").strip(),
             )
     except Exception:  # noqa: BLE001 —— 弹窗失败/协议不支持/用户拒绝：静默降级
         pass

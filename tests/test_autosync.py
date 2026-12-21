@@ -18,6 +18,21 @@ def test_default_repo_constant():
     assert autosync.min_interval_sec() < autosync.interval_sec()
 
 
+def test_agent_id_resolution_and_branch(monkeypatch):
+    """V0.8：agent_id 优先 config > 环境变量 > 机器名；分支为 agents/<id>，slug 合法。"""
+    from cut_obsidian_mcp import config
+    assert config.resolve_agent_id({"agent_id": "claude-code"}) == "claude-code"
+    assert config.agent_branch("claude-code") == "agents/claude-code"
+    # slug 清洗：大写/空格/非法字符 → 合法分支片段
+    assert config.agent_branch("Cursor Agent!!") == "agents/cursor-agent"
+    # 无 config 时用环境变量
+    monkeypatch.setattr(config, "_AGENT_ID_ENV", "doubao")
+    assert config.resolve_agent_id({}) == "doubao"
+    # 环境变量也没有 → 机器名回退（非空）
+    monkeypatch.setattr(config, "_AGENT_ID_ENV", "")
+    assert config.resolve_agent_id({})  # 机器名 slug，非空的合法分支片段
+
+
 def test_ensure_default_repo(monkeypatch, tmp_path):
     cfg = {"repo": "", "branch": "main", "token": ""}
     monkeypatch.setattr(autosync.config, "CONFIG_FILE", tmp_path / "config.json")
@@ -159,7 +174,7 @@ def test_tool_count_is_38():
 
 
 def test_version_bumped():
-    assert __version__ == "0.7.4"
+    assert __version__ == "0.8.0"
 
 
 def test_sync_once_binds_remote_when_missing(monkeypatch, tmp_path):
@@ -232,13 +247,13 @@ def test_cli_setup_output_no_token(monkeypatch, tmp_path, capsys):
     assert rc == 0
 
 
-def test_interactive_wizard_collects_two_fields(monkeypatch, capsys):
-    """交互向导两行：仓库(input) / token(getpass)；频率写死不再询问。"""
+def test_interactive_wizard_collects_three_fields(monkeypatch, capsys):
+    """交互向导三行：仓库(input) / token(getpass) / agent_id(input)；频率写死不再询问。"""
     import builtins
     import getpass
     from cut_obsidian_mcp import autosync_cli
 
-    answers = iter(["my/repo"])  # 只有仓库一行 input；token 由 getpass
+    answers = iter(["my/repo", "claude-code"])  # 仓库 + agent_id 两行 input；token 由 getpass
     monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
     monkeypatch.setattr(getpass, "getpass", lambda prompt="": "mytoken123")
     captured = {}
@@ -253,6 +268,8 @@ def test_interactive_wizard_collects_two_fields(monkeypatch, capsys):
     assert rc == 0
     assert captured["repo"] == "my/repo"
     assert captured["token"] == "mytoken123"
+    assert captured["agent_id"] == "claude-code"
     assert "minutes" not in captured  # 不再传频率
     assert "120" in out  # 提示频率写死
+    assert "只推不拉" in out  # 提示双铁律
     assert "mytoken123" not in out  # token 不回显

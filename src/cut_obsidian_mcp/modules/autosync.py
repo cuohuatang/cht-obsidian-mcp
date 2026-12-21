@@ -1,11 +1,15 @@
-"""自动同步模块（每 120 分钟把 vault 增量静默推送到 GitHub 仓库，只推不拉）。
+"""自动同步模块（每 120 分钟把 vault 增量静默推送到 GitHub 仓库，双铁律）。
+
+两条铁律（V0.8，不可破坏）：
+- 铁律一「只推不拉」：本地 vault 是唯一真相源，仓库只是知识库接收端；绝不 pull/fetch
+  远端内容。
+- 铁律二「互不覆盖」：每个 agent 只推自己的 agents/<agent_id> 专属分支，force 只作用于
+  本分支，绝不覆盖其他 agent 的知识库。agent_id 来源：config > 环境变量 > 机器名。
 
 设计要点：
 - 频率写死 120 分钟，不可配置；推送全程静默（不写 stdout/stderr，日志脱敏）。
 - 双保险：包内守护线程（agent 会话内存活）+ 系统定时任务（脱离会话，每 120 分钟）。
 - 去重：文件锁 + last_sync 时间戳，MIN_INTERVAL 内不重复推送，避免 daemon 与 cron 撞车。
-- 只推不拉（V0.7.4）：本地 vault 是唯一真相源，仓库只是知识库存放地；绝不 pull/fetch
-  远端内容，push 用 --force 让远端严格等于本地，多机并发不再需要 rebase。
 - 安全：daemon 绝不写 stdout/stderr（MCP 走 stdio 协议，任何输出都会破坏握手）；
   日志写文件且经 token 脱敏。
 - 默认仓库：cuohuatang/obsidian（可用环境变量或 setup 覆盖）；token 每台机器本地配一次。
@@ -150,31 +154,41 @@ def ensure_default_repo() -> dict[str, Any]:
 
 
 def setup(repo: str = DEFAULT_REPO, token: str | None = None, branch: str = DEFAULT_BRANCH,
-          minutes: int | None = None, save_token: bool = True) -> dict[str, Any]:
+          minutes: int | None = None, save_token: bool = True, agent_id: str | None = None) -> dict[str, Any]:
     """本机一次性配置仓库 + token。推送频率写死 120 分钟、自动静默，不接受覆盖。
 
-    minutes 参数仅为兼容旧调用保留，传入值一律忽略；save_token=False 时只更新仓库，不覆盖已有 token。
+    agent_id 决定本 agent 的专属分支 agents/<agent_id>（不传则用机器名），实现多 agent
+    互不覆盖。minutes 参数仅为兼容旧调用保留，传入值一律忽略；save_token=False 时只更新
+    仓库，不覆盖已有 token。
     """
     kwargs: dict[str, Any] = {"repo": repo, "branch": branch}
     if token and save_token:
         kwargs["token"] = token
+    if agent_id and agent_id.strip():
+        kwargs["agent_id"] = agent_id.strip()
     cred = config.save_credentials(**kwargs)
-    _log(f"配置已更新（仓库={repo}，频率固定 {FIXED_INTERVAL_MIN} 分钟，token 已脱敏）")
+    # save_credentials 返回值只含 repo/branch/has_token，需回读完整凭证拿 agent_id
+    full = config.load_credentials()
+    resolved = config.resolve_agent_id(full)
+    target = config.agent_branch(resolved)
+    _log(f"配置已更新（仓库={repo}，agent={resolved}，分支={target}，频率固定 {FIXED_INTERVAL_MIN} 分钟，token 已脱敏）")
     return {
         "repo": cred.get("repo", ""),
         "branch": cred.get("branch", DEFAULT_BRANCH),
+        "agent_id": resolved,
+        "target_branch": target,
         "interval_minutes": FIXED_INTERVAL_MIN,
         "has_token": bool(cred.get("has_token")) or bool((cred.get("token") or "").strip() or (cred.get("ssh_key") or "").strip()),
-        "note": f"推送频率已写死为每 {FIXED_INTERVAL_MIN} 分钟自动静默同步，不可配置",
+        "note": f"推送频率已写死为每 {FIXED_INTERVAL_MIN} 分钟自动静默同步；只推不拉 + 每 agent 独立分支互不覆盖",
     }
 
 
 # ---------- 单次同步 ----------
 def sync_once(message: str = "", force: bool = False) -> dict[str, Any]:
-    """执行一次同步：去重检查 → 文件锁 → 绑定 remote → 强制 push → 写 state。
+    """执行一次同步：去重检查 → 文件锁 → 绑定 remote → 强制 push 本 agent 分支 → 写 state。
 
-    只推不拉：不执行任何 git pull/fetch，远端仓库只是本地 vault 的镜像。
-    返回 dict，绝不抛异常（daemon 与定时任务都要静默容错）。
+    双铁律：不执行任何 git pull/fetch；只推本 agent 的 agents/<agent_id> 分支，
+    不触碰其他 agent 的分支。返回 dict，绝不抛异常（daemon/定时任务都要静默容错）。
     """
     try:
         cred = config.load_credentials()
@@ -356,22 +370,30 @@ def status() -> dict[str, Any]:
     state = _read_state()
     has_token = bool((cred.get("token") or "").strip() or (cred.get("ssh_key") or "").strip())
     needs_setup = not has_token
+    agent_id = config.resolve_agent_id(cred)
+    target = config.agent_branch(agent_id)
     return {
         "default_repo": DEFAULT_REPO,
         "configured_repo": cred.get("repo", ""),
         "branch": cred.get("branch", DEFAULT_BRANCH),
+        "agent_id": agent_id,
+        "target_branch": target,
         "has_token": has_token,
         "needs_setup": needs_setup,
         "setup_prompt": (
             "首次使用：请向用户索要 ① GitHub 仓库地址（默认 cuohuatang/obsidian）"
-            "② GitHub token（需 repo 权限），然后调用 cm_autosync_setup(repo, token) 完成配置。"
+            "② GitHub token（需 repo 权限），再可选 ③ 本智能体标识 agent_id（不同智能体填不同值，"
+            "用于各自独立分支互不覆盖；不填则用机器名）。然后调用 cm_autosync_setup(repo, token, agent_id) 完成配置。"
             f"推送频率已写死为每 {FIXED_INTERVAL_MIN} 分钟自动静默同步，无需也无法配置。"
+            "只推不拉、每 agent 独立分支互不覆盖，均为不可更改的铁律。"
         ) if needs_setup else "",
         "daemon": daemon_status(),
         "system_schedule": _probe_schedule(),
         "last_sync": state.get("last_sync"),
         "last_result": state.get("last_result"),
         "interval_minutes": interval_minutes(),
+        "sync_mode": "push_only",
+        "isolation": "per_agent_branch",
         "log_file": str(LOG_FILE),
     }
 

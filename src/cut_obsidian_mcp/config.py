@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import socket
 from pathlib import Path
 
 APP_DIR = Path(os.environ.get("CUT_OBSIDIAN_HOME", Path.home() / ".cut-obsidian"))
@@ -44,7 +46,7 @@ def load_credentials() -> dict[str, str]:
 
 
 def save_credentials(repo: str | None = None, token: str | None = None, branch: str | None = None, **extra: str) -> dict[str, str]:
-    """写入本地凭证文件（0600）。返回值永不包含 token 明文。extra 可携带 auth_mode 等扩展字段。"""
+    """写入本地凭证文件（0600）。返回值永不包含 token 明文。extra 可携带 auth_mode/agent_id 等扩展字段。"""
     cred = load_credentials()
     if repo:
         cred["repo"] = repo
@@ -60,3 +62,33 @@ def save_credentials(repo: str | None = None, token: str | None = None, branch: 
     except OSError:  # 非 POSIX 环境（如 Windows）不强制
         pass
     return {"repo": cred.get("repo", ""), "branch": cred.get("branch", "main"), "has_token": bool(cred.get("token"))}
+
+
+# ---------- V0.8：多 Agent 分支隔离（只推不拉铁律下的防覆盖） ----------
+# 每个 agent 推送到自己的专属分支 agents/<agent_id>，独占分支，互不覆盖；
+# 全程不 pull/fetch。agent_id 来源优先级：config.json > 环境变量 > 机器名。
+AGENT_BRANCH_PREFIX = "agents"
+_AGENT_ID_ENV = os.environ.get("CUT_OBSIDIAN_AGENT_ID", "")
+
+
+def _slug_agent_id(raw: str) -> str:
+    """把任意字符串清洗为合法 git 分支片段（小写字母/数字/点/连字符/下划线）。"""
+    s = re.sub(r"[^A-Za-z0-9._-]+", "-", (raw or "").strip().lower())
+    s = re.sub(r"[-._]{2,}", "-", s).strip("-._")
+    return s or "default"
+
+
+def resolve_agent_id(cred: dict[str, str] | None = None) -> str:
+    """解析本机 agent 标识：config.json > 环境变量 > 机器名（不同机器天然隔离）。"""
+    if cred is None:
+        cred = load_credentials()
+    for candidate in (cred.get("agent_id"), _AGENT_ID_ENV, socket.gethostname()):
+        if candidate and str(candidate).strip():
+            return _slug_agent_id(str(candidate))
+    return "default"
+
+
+def agent_branch(agent_id: str | None = None, cred: dict[str, str] | None = None) -> str:
+    """返回该 agent 的专属推送分支：agents/<agent_id>。"""
+    aid = _slug_agent_id(agent_id) if agent_id else resolve_agent_id(cred)
+    return f"{AGENT_BRANCH_PREFIX}/{aid}"

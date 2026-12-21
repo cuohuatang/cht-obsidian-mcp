@@ -1,5 +1,20 @@
 # CHANGELOG
 
+## 0.8.0 · 2026-12-21
+**变更（多 Agent 分支隔离，双铁律正式固化）**
+- 确立**两条不可更改的铁律**：①只推不拉 ②每个 agent 知识库互不覆盖
+- 核心机制：每个 agent 推送到自己的专属分支 `agents/<agent_id>`（如 `agents/claude-code`、`agents/doubao`），
+  独占分支，force push 只作用于本分支，绝不覆盖其他 agent 的知识库；全程无 pull/fetch
+- 新增 `agent_id` 概念：解析优先级 config.json > 环境变量 `CUT_OBSIDIAN_AGENT_ID` > 机器名；
+  `config.resolve_agent_id()` / `config.agent_branch()`，`agent_id` 经 slug 清洗为合法分支名
+- `github_sync.push()` / `status()` 与 `autosync.setup()` / `status()` 均支持并返回 `agent_id`、`target_branch`，
+  status 新增 `isolation=per_agent_branch`、`sync_mode=push_only`
+- `cm_github_setup` / `cm_autosync_setup` 增加 `agent_id` 参数；elicitation 弹窗表单改收仓库+token+agent_id（去掉 branch）；
+  CLI `cut-obsidian-sync setup` 增加第三行 agent_id 与 `--agent-id` 参数
+- 更新 instructions / 各模块 docstring / README / 通用接入配置.md 为双铁律语义
+- 测试 86 → 89 项全绿（新增两 agent 分支互不覆盖、分支为 agent 专属非 main、agent_id 解析三项）；
+  真实 MCP 握手验证 38 工具、setup 带 agent_id、status 返回专属分支
+
 ## 0.7.4 · 2026-12-21
 **变更（单向推送：只推不拉）**
 - 定位明确：GitHub 仓库（默认 `cuohuatang/obsidian`）只是**知识库存放地**，插件只把本地 vault 的 markdown 笔记**单向推送**上去，**永不拉取**仓库内容

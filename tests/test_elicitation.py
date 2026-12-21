@@ -92,7 +92,7 @@ async def test_first_tool_call_elicits_and_saves(monkeypatch):
         assert kw["message"]
         assert kw["schema"] is elicitation.AutosyncCredentials
         return SimpleNamespace(action="accept", data=SimpleNamespace(
-            repo="cuohuatang/obsidian", token="ghp_TEST", branch="main"))
+            repo="cuohuatang/obsidian", token="ghp_TEST", agent_id="cursor"))
 
     monkeypatch.setattr("mcp.server.elicitation.elicit_with_validation", fake_elicit, raising=False)
     monkeypatch.setattr(autosync, "status", lambda: {"needs_setup": True})
@@ -102,6 +102,8 @@ async def test_first_tool_call_elicits_and_saves(monkeypatch):
     assert out == "doctor-ok" and calls == ["next"]
     assert saved["repo"] == "cuohuatang/obsidian"
     assert saved["token"] == "ghp_TEST"
+    assert saved["agent_id"] == "cursor"
+    assert "branch" not in saved  # 弹窗不再收集 branch，改收 agent_id
 
 
 @pytest.mark.asyncio
@@ -165,7 +167,7 @@ async def test_elicit_error_degrades_gracefully(monkeypatch):
 
 
 def test_credential_schema_primitive_types():
-    """MCP elicitation 只支持基础类型 object 表单。"""
+    """MCP elicitation 只支持基础类型 object 表单，含 agent_id。"""
     schema = elicitation.AutosyncCredentials.model_json_schema()
-    for f in ("repo", "token", "branch"):
+    for f in ("repo", "token", "agent_id"):
         assert schema["properties"][f]["type"] == "string"

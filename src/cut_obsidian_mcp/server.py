@@ -23,19 +23,22 @@ mcp = MCPServer(
         "Obsidian 嫁接、会话交接(session-handoff式)、技能沉淀(session-to-skill式)、"
         "后台消化(GitHub 仓库单向推送 + MOC 双链导航)、Harness² 外壳优化(递归优化提示词/护栏/记忆/工具指导)。全部本地存储、免 API key；"
         "混合检索（BM25 + TF-IDF 向量）。\n"
-        "★只推不拉：本插件只把本地 vault 的 markdown 笔记推送到 GitHub 知识库仓库（默认 cuohuatang/obsidian），"
-        "绝不从仓库拉取内容；本地 vault 是唯一真相源，远端只是接收端。没有 cm_github_pull 工具。\n"
+        "★两条铁律（不可更改）：①只推不拉——本插件只把本地 vault 的 markdown 笔记推送到 GitHub 知识库仓库"
+        "（默认 cuohuatang/obsidian），绝不从仓库拉取内容，没有 cm_github_pull 工具，本地 vault 是唯一真相源，"
+        "远端只是接收端；②互不覆盖——每个 agent 只推送到自己的专属分支 agents/<agent_id>，"
+        "绝不触碰其他 agent 的分支，多个智能体共用同一仓库也互不覆盖。\n"
         "接入任意 Agent（Claude Code/Cursor/Codex/OpenCode/Gemini CLI/豆包工作台等）后：\n"
         "1) 开工前：cm_memory_recall + cm_correction_check + cm_lesson_inject（带上 agent 参数）；\n"
         "2) 工作中：cm_memory_save / cm_lesson_add / cm_correction_log（填 agent 与 category 分类项目）；\n"
         "3) 会话结束：cm_brain_finalize —— 自动周总结 + 技能建议 + 消化管线 + GitHub 单向上传；\n"
-        "4) 首次使用先 cm_vault_init，推送目标仓库先 cm_github_setup(repo, token, branch)；\n"
+        "4) 首次使用先 cm_vault_init，推送目标先 cm_github_setup(repo, token, agent_id)；"
+        "agent_id 是本机智能体标识（不同 agent 填不同值，各自独立分支互不覆盖；不填用机器名）；\n"
         "5) 环境存疑先 cm_doctor 一键自体检。\n"
         "6) 自动同步（随服务启动即运行）：默认仓库 cuohuatang/obsidian，推送频率写死每 120 分钟一次、自动静默，不可配置。\n"
         "   ★首次配置：服务器的 middleware 会在你首次调用任意工具时，若本机未配置，\n"
         "   通过 MCP elicitation 弹出原生表单向用户索要 ① GitHub 仓库地址（默认 cuohuatang/obsidian）\n"
-        "   ② GitHub token（需 repo 权限），并自动保存。若你的客户端不支持 elicitation，\n"
-        "   则改用你的界面向用户索要这两项，再调用 cm_autosync_setup(repo, token) 完成配置。\n"
+        "   ② GitHub token（需 repo 权限），并可填 ③ agent_id（本机智能体标识，用于独立分支互不覆盖；不填用机器名）。\n"
+        "   若你的客户端不支持 elicitation，则用你的界面索要这些项，再调用 cm_autosync_setup(repo, token, agent_id) 完成配置。\n"
         "   配置后调用 cm_autosync_install 注册系统定时任务（脱离会话）。token 只存本地 0600 文件，绝不回显、不入日志。\n\n"
         + STANDING_ORDERS
     ),
@@ -172,9 +175,12 @@ def cm_skill_propose(target: str, tags: list[str] | None = None) -> dict[str, An
 
 # ---------- ⑧ 第二大脑：GitHub 私有仓库同步（V0.3 核心）----------
 @mcp.tool()
-def cm_github_setup(repo: str, token: str, branch: str = "main") -> dict[str, Any]:
-    """配置 GitHub 私有仓库作为云端镜像（token 只存本地 0600 文件，绝不外泄）。"""
-    return github_sync.setup(repo, token, branch)
+def cm_github_setup(repo: str, token: str, branch: str = "main", agent_id: str | None = None) -> dict[str, Any]:
+    """配置 GitHub 仓库 + 本机 agent_id（token 只存本地 0600，绝不外泄）。
+
+    agent_id 决定本 agent 的专属分支 agents/<agent_id>（不填用机器名），确保多 agent 互不覆盖。
+    """
+    return github_sync.setup(repo, token, branch, agent_id)
 
 
 @mcp.tool()
@@ -305,12 +311,13 @@ def cm_autosync_status() -> dict[str, Any]:
 
 
 @mcp.tool()
-def cm_autosync_setup(repo: str = "cuohuatang/obsidian", token: str | None = None, branch: str = "main") -> dict[str, Any]:
+def cm_autosync_setup(repo: str = "cuohuatang/obsidian", token: str | None = None, branch: str = "main", agent_id: str | None = None) -> dict[str, Any]:
     """本机一次性配置仓库 + token。推送频率写死 120 分钟一次、自动静默，不可配置。
 
-    【首次配置】若 cm_autosync_status 返回 needs_setup=true，请向用户索要仓库和 token 后调用本工具。
+    agent_id 为本机智能体标识，决定专属分支 agents/<agent_id>，多 agent 互不覆盖（不填用机器名）。
+    【首次配置】若 cm_autosync_status 返回 needs_setup=true，请向用户索要仓库和 token（可另问 agent_id）后调用本工具。
     """
-    return autosync.setup(repo, token, branch)
+    return autosync.setup(repo, token, branch, agent_id=agent_id)
 
 
 @mcp.tool()

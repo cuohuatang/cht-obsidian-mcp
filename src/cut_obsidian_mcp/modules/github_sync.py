@@ -1,11 +1,16 @@
-"""⑧ GitHub 仓库单向推送模块（V0.7.4：只推不拉）。
+"""⑧ GitHub 仓库单向推送模块（V0.8：只推不拉 + 每 Agent 分支隔离）。
 
 流程：智能体工作时 cm_brain_finalize / cm_github_push / 自动同步把 vault 的
-markdown 笔记**单向推送**到 GitHub 仓库（默认 cuohuatang/obsidian）。
-本地 vault 是唯一真相源；GitHub 仓库只是知识库存放地，插件**永不拉取**其内容。
+markdown 笔记**单向推送**到 GitHub 仓库（默认 cuohuatang/obsidian）中该 agent
+的专属分支 agents/<agent_id>。本地 vault 是唯一真相源；GitHub 仓库只是知识库
+存放地，插件**永不拉取**其内容。
+
+两条铁律（V0.8）：
+- 只推不拉：没有 pull / fetch 内容的操作；push 用 --force 让远端严格等于本地。
+- 互不覆盖：每个 agent 只推自己的 agents/<agent_id> 分支，独占分支，force 也
+  不会覆盖其他 agent 的知识库。agent_id 冲突时靠各自 config 显式区分。
 
 设计约束：
-- 只推不拉：push 用 --force（远端以本地为准），没有 pull / fetch 内容的操作；
 - token 只存本地 0600 config.json / 环境变量，绝不出现在返回、日志与 README；
 - 所有 git 输出经 _redact 脱敏后才返回给调用方；
 - 支持 file:// 与本地目录 remote（用于离线/测试，不注入 token）；
@@ -112,9 +117,15 @@ def _remote_url(cred: dict[str, str]) -> str:
     return repo
 
 
-def setup(repo: str, token: str, branch: str = "main") -> dict[str, Any]:
-    """配置 GitHub 私有仓库并绑定 remote（token 只写本地 0600 文件）。"""
-    cred = config.save_credentials(repo=repo, token=token, branch=branch)
+def setup(repo: str, token: str, branch: str = "main", agent_id: str | None = None) -> dict[str, Any]:
+    """配置 GitHub 仓库并绑定 remote（token 只写本地 0600 文件）。
+
+    agent_id 决定本 agent 的专属分支 agents/<agent_id>，多 agent 互不覆盖（不填用机器名）。
+    """
+    kwargs: dict[str, Any] = {"repo": repo, "token": token, "branch": branch}
+    if agent_id and agent_id.strip():
+        kwargs["agent_id"] = agent_id.strip()
+    cred = config.save_credentials(**kwargs)
     _ensure_repo()
     url = _remote_url(cred)
     out, _ = _run(["git", "remote", "get-url", "origin"], cwd=config.VAULT_PATH, check=False)
@@ -122,34 +133,43 @@ def setup(repo: str, token: str, branch: str = "main") -> dict[str, Any]:
         _run(["git", "remote", "set-url", "origin", url], cwd=config.VAULT_PATH, cred=cred)
     else:
         _run(["git", "remote", "add", "origin", url], cwd=config.VAULT_PATH, cred=cred)
-    return {"repo": cred["repo"], "branch": cred["branch"], "remote": "origin", "note": "token 已存入本地 0600 配置，后续 push 无需再传。"}
+    resolved = config.resolve_agent_id(cred)
+    return {
+        "repo": cred["repo"], "branch": cred["branch"], "remote": "origin",
+        "agent_id": resolved, "target_branch": config.agent_branch(resolved),
+        "note": "token 已存入本地 0600 配置；推送只到本 agent 专属分支，只推不拉、互不覆盖。",
+    }
 
 
 def push(message: str = "") -> dict[str, Any]:
-    """把 vault 的 markdown 笔记 commit + **强制推送**到仓库（只推不拉，远端以本地为准）。
+    """把 vault 的 markdown commit + **强制推送到本 agent 专属分支**（只推不拉 + 互不覆盖）。
 
-    --force 是单向推送模型的关键：本地 vault 是唯一真相源，GitHub 仓库只是知识库
-    存放地。禁止拉取后本地不会合并远端，普通 push 遇到远端领先会失败，故用 force
-    保证每次推送都成功、远端镜像始终等于本地。无变更则跳过。
+    两条铁律：
+    - 只推不拉：不 pull/fetch，--force 让远端本分支严格等于本地 vault；
+    - 互不覆盖：目标是 agents/<agent_id>，本 agent 独占该分支，force 不影响他人。
+    本地 vault 是唯一真相源，GitHub 仓库只是知识库存放地。无变更则跳过。
     """
     cred = config.load_credentials()
     _ensure_repo()
     _remote_url(cred)  # 校验仓库/凭证已配置
     out, _ = _run(["git", "status", "--porcelain"], cwd=config.VAULT_PATH, cred=cred)
     if not out.strip():
-        return {"pushed": False, "message": "无待提交变更", "changed_files": 0}
+        return {"pushed": False, "message": "无待提交变更", "changed_files": 0,
+                "agent_id": config.resolve_agent_id(cred), "branch": config.agent_branch(cred=cred)}
     changed = len([l for l in out.splitlines() if l.strip()])
     msg = (message or "cut-obsidian 第二大脑实时同步").strip()
     _run(["git", "add", "-A"], cwd=config.VAULT_PATH, cred=cred)
     _run(["git", "commit", "-m", msg], cwd=config.VAULT_PATH, cred=cred, check=False)
-    branch = cred.get("branch", "main")
-    # 只推不拉：--force 让远端仓库严格成为本地 vault 的镜像
+    agent_id = config.resolve_agent_id(cred)
+    branch = config.agent_branch(agent_id)  # agents/<agent_id>，独占分支
+    # 只推不拉 + 互不覆盖：--force 只作用于本 agent 的专属分支
     push_args = ["git", "push", "--force", "origin", f"HEAD:{branch}"]
     out_p, _ = _run(push_args, cwd=config.VAULT_PATH, cred=cred)
     return {
         "pushed": True,
         "message": msg,
         "changed_files": changed,
+        "agent_id": agent_id,
         "branch": branch,
         "output": (out_p or "").strip()[:400],
     }
@@ -162,16 +182,17 @@ def status() -> dict[str, Any]:
     _ensure_repo()
     out, _ = _run(["git", "status", "--porcelain"], cwd=config.VAULT_PATH, cred=cred, check=False)
     local_changes = len([l for l in out.splitlines() if l.strip()])
-    branch = cred.get("branch", "main")
+    agent_id = config.resolve_agent_id(cred)
+    branch = config.agent_branch(agent_id)
     ahead = behind = 0
     if has_repo:
-        # behind：远端领先本地（HEAD..origin/branch 的数量）
+        # behind：远端领先本地（HEAD..origin/agent_branch 的数量）
         try:
             out_b, _ = _run(["git", "rev-list", "--count", f"HEAD..origin/{branch}"], cwd=config.VAULT_PATH, cred=cred, check=False)
             behind = int(out_b.strip()) if out_b.strip().isdigit() else 0
         except Exception:  # noqa: BLE001 —— 远端未建立时忽略
             behind = 0
-        # ahead：本地领先远端（origin/branch..HEAD 的数量）
+        # ahead：本地领先远端（origin/agent_branch..HEAD 的数量）
         try:
             out_a, _ = _run(["git", "rev-list", "--count", f"origin/{branch}..HEAD"], cwd=config.VAULT_PATH, cred=cred, check=False)
             ahead = int(out_a.strip()) if out_a.strip().isdigit() else 0
@@ -179,10 +200,13 @@ def status() -> dict[str, Any]:
             ahead = 0
     return {
         "repo": cred.get("repo", ""),
-        "branch": branch,
+        "agent_id": agent_id,
+        "branch": branch,  # agents/<agent_id>：本 agent 专属，互不覆盖
+        "target_branch": branch,
         "local_changes": local_changes,
         "ahead_local": ahead,  # 本地领先远端（未推送）
         "behind_remote": behind,  # 仅本地缓存引用估算；插件只推不拉，不 fetch 远端内容
         "has_remote": has_repo,
-        "sync_mode": "push_only",  # 单向推送：本地 vault 是真相源，仓库只接收
+        "sync_mode": "push_only",  # 铁律一：单向推送，本地 vault 是真相源
+        "isolation": "per_agent_branch",  # 铁律二：每 agent 独立分支，互不覆盖
     }

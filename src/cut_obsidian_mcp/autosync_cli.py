@@ -24,7 +24,7 @@ from .modules import autosync
 
 
 def _interactive_setup() -> int:
-    """交互式向导：依次询问两行（仓库/token），频率写死 120 分钟无需输入。"""
+    """交互式向导：仓库/token/agent_id 三行（agent_id 可留空用机器名），频率写死 120 分钟。"""
     print("=== cht-obsidian-mcp 自动同步配置 ===")
     print("（按回车采用默认值；token 不会回显到屏幕）\n")
 
@@ -35,9 +35,12 @@ def _interactive_setup() -> int:
     if not token:
         token = os.environ.get("GITHUB_TOKEN") or os.environ.get("CUT_OBSIDIAN_GITHUB_TOKEN") or ""
 
-    print(f"③ 推送频率：已写死为每 {autosync.FIXED_INTERVAL_MIN} 分钟自动静默同步（不可配置）")
+    agent_id = input("③ 本机智能体标识 agent_id（不同 agent 填不同值，各自独立分支互不覆盖；回车用机器名）: ").strip()
 
-    result = autosync.setup(repo=repo, token=token)
+    print(f"④ 推送频率：已写死为每 {autosync.FIXED_INTERVAL_MIN} 分钟自动静默同步（不可配置）")
+    print("   铁律：只推不拉；只推本 agent 专属分支，绝不覆盖其他 agent 的知识库。")
+
+    result = autosync.setup(repo=repo, token=token, agent_id=agent_id or None)
     print("\n=== 配置完成 ===")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("\n下一步：运行 `cut-obsidian-sync install` 注册系统定时任务（脱离 agent 会话真正定时上传）。")
@@ -48,9 +51,10 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cut-obsidian-sync", description="cht-obsidian-mcp 自动同步到 GitHub")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_setup = sub.add_parser("setup", help="配置仓库/token（不带参数则进入交互向导；频率固定120分钟）")
+    p_setup = sub.add_parser("setup", help="配置仓库/token/agent_id（不带参数则进入交互向导；频率固定120分钟）")
     p_setup.add_argument("--repo", default=None, help=f"仓库 owner/repo（默认 {autosync.DEFAULT_REPO}）")
     p_setup.add_argument("--token", default=None, help="GitHub token（建议用环境变量 GITHUB_TOKEN 传入）")
+    p_setup.add_argument("--agent-id", default=None, help="本机智能体标识，决定专属分支 agents/<id>（不填用机器名）")
     p_setup.add_argument("--interval-minutes", type=int, default=None, help="已废弃：频率写死 120 分钟，此参数忽略")
 
     sub.add_parser("install", help="注册系统定时任务（每 120 分钟）")
@@ -63,11 +67,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.cmd == "setup":
         # 无任何配置参数 → 交互向导
-        if args.repo is None and args.token is None and args.interval_minutes is None and sys.stdin.isatty():
+        if args.repo is None and args.token is None and args.agent_id is None and args.interval_minutes is None and sys.stdin.isatty():
             return _interactive_setup()
         repo = args.repo or autosync.DEFAULT_REPO
         token = args.token or os.environ.get("GITHUB_TOKEN") or os.environ.get("CUT_OBSIDIAN_GITHUB_TOKEN")
-        result = autosync.setup(repo=repo, token=token)  # 频率固定 120 分钟，--interval-minutes 忽略
+        result = autosync.setup(repo=repo, token=token, agent_id=args.agent_id)  # 频率固定 120 分钟，--interval-minutes 忽略
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result.get("has_token") else 1
 

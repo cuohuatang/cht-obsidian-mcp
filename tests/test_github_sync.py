@@ -110,16 +110,16 @@ def test_push_uses_force_and_no_pull_function(monkeypatch: pytest.MonkeyPatch, e
 
 
 def test_force_push_overrides_diverged_remote(env: tuple[Path, Path]) -> None:
-    """远端领先（分叉）时，--force 仍能让本地 vault 覆盖远端（单向推送核心行为）。"""
+    """远端本 agent 分支领先（分叉）时，--force 仍能让本地覆盖本分支（单向推送核心行为）。"""
     root, remote = env
-    github_sync.setup(repo=str(remote), token=FAKE_TOKEN)
+    github_sync.setup(repo=str(remote), token=FAKE_TOKEN, agent_id="codex")
     vault.write_note(
         "01-流水账/2026-10-23-000005.md",
         "本地真相源",
         {"note_id": "mem-force-2", "title": "本地", "type": "memory", "tags": [], "agent": "codex"},
     )
     github_sync.push(message="本地首次推送")
-    # 模拟远端被别人推进了一步（分叉）：在另一个 clone 里加 commit 并 push
+    # 模拟远端本 agent 分支被推进了一步（分叉）：直接在裸仓库另一个分支制造内容
     clone = env[0].parent / "other-clone"
     subprocess.run(["git", "clone", str(remote), str(clone)], capture_output=True, check=True)
     subprocess.run(["git", "config", "user.email", "other@x.com"], cwd=clone, capture_output=True)
@@ -127,8 +127,8 @@ def test_force_push_overrides_diverged_remote(env: tuple[Path, Path]) -> None:
     (clone / "remote-only.md").write_text("远端独有内容", encoding="utf-8")
     subprocess.run(["git", "add", "-A"], cwd=clone, capture_output=True, check=True)
     subprocess.run(["git", "commit", "-m", "远端分叉"], cwd=clone, capture_output=True, check=True)
-    subprocess.run(["git", "push", "origin", "HEAD:main"], cwd=clone, capture_output=True, check=False)
-    # 本地再写一条并 force push → 应成功，远端回到本地镜像
+    subprocess.run(["git", "push", "origin", "HEAD:agents/codex"], cwd=clone, capture_output=True, check=False)
+    # 本地再写一条并 force push → 应成功，远端本分支回到本地镜像
     vault.write_note(
         "01-流水账/2026-10-23-000006.md",
         "本地覆盖远端",
@@ -136,6 +136,62 @@ def test_force_push_overrides_diverged_remote(env: tuple[Path, Path]) -> None:
     )
     result = github_sync.push(message="force 覆盖")
     assert result["pushed"] is True, f"force push 应成功：{result}"
-    # 远端不应再有那个 remote-only 文件（被本地镜像覆盖）
-    ls = subprocess.run(["git", "ls-tree", "-r", "--name-only", "main"], cwd=remote, capture_output=True, text=True).stdout
-    assert "remote-only.md" not in ls, "force push 后远端应等于本地，不含远端独有文件"
+    # 远端本 agent 分支不应再有那个 remote-only 文件（被本地镜像覆盖）
+    ls = subprocess.run(["git", "ls-tree", "-r", "--name-only", "agents/codex"], cwd=remote, capture_output=True, text=True).stdout
+    assert "remote-only.md" not in ls, "force push 后远端本分支应等于本地，不含远端独有文件"
+
+
+def test_agent_branches_do_not_overwrite_each_other(monkeypatch, tmp_path) -> None:
+    """V0.8 铁律二：两个 agent 推到同一仓库的不同分支，互不覆盖。"""
+    remote = tmp_path / "multi.git"
+    subprocess.run(["git", "init", "--bare", str(remote)], capture_output=True, check=True)
+
+    def agent_vault(name: str, note: str) -> Path:
+        v = tmp_path / f"vault-{name}"
+        v.mkdir(parents=True)
+        subprocess.run(["git", "init"], cwd=v, capture_output=True, check=True)
+        subprocess.run(["git", "config", "user.email", "a@b.c"], cwd=v, capture_output=True)
+        subprocess.run(["git", "config", "user.name", name], cwd=v, capture_output=True)
+        (v / "note.md").write_text(note, encoding="utf-8")
+        subprocess.run(["git", "add", "-A"], cwd=v, capture_output=True, check=True)
+        subprocess.run(["git", "commit", "-m", "init"], cwd=v, capture_output=True, check=True)
+        subprocess.run(["git", "push", "--force", str(remote), f"HEAD:agents/{name}"], cwd=v, capture_output=True, check=True)
+        return v
+
+    agent_vault("claude-code", "claude 的知识库")
+    agent_vault("doubao", "豆包的知识库")
+
+    def show(branch: str) -> str:
+        return subprocess.run(["git", "show", f"{branch}:note.md"], cwd=remote, capture_output=True, text=True).stdout.strip()
+
+    assert show("agents/claude-code") == "claude 的知识库"
+    assert show("agents/doubao") == "豆包的知识库"
+    assert show("agents/claude-code") != show("agents/doubao"), "两 agent 内容不得互相覆盖"
+
+
+def test_branch_is_agent_scoped_and_never_main(monkeypatch, env) -> None:
+    """V0.8：push 目标是 agents/<agent_id>，不是 main；status 反映双铁律。"""
+    root, remote = env
+    github_sync.setup(repo=str(remote), token=FAKE_TOKEN, agent_id="my-agent")
+    vault.write_note(
+        "01-流水账/2026-10-23-000007.md",
+        "分支隔离测试",
+        {"note_id": "mem-iso-1", "title": "隔离", "type": "memory", "tags": [], "agent": "my-agent"},
+    )
+    calls: list[list[str]] = []
+    real_run = github_sync._run
+
+    def spy_run(args, *a, **k):
+        calls.append(args)
+        return real_run(args, *a, **k)
+
+    monkeypatch.setattr(github_sync, "_run", spy_run)
+    result = github_sync.push(message="隔离测试")
+    push_calls = [c for c in calls if c[:2] == ["git", "push"]]
+    assert push_calls and "HEAD:agents/my-agent" in push_calls[0], f"应推到专属分支：{push_calls}"
+    assert result["agent_id"] == "my-agent"
+    assert result["branch"] == "agents/my-agent"
+    st = github_sync.status()
+    assert st["sync_mode"] == "push_only"
+    assert st["isolation"] == "per_agent_branch"
+    assert st["target_branch"] == "agents/my-agent"
