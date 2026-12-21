@@ -1,9 +1,11 @@
-"""⑧ GitHub 私有仓库实时同步模块（V0.3 核心：第二大脑云端镜像）。
+"""⑧ GitHub 仓库单向推送模块（V0.7.4：只推不拉）。
 
-流程：智能体工作时 cm_brain_finalize / cm_github_push 把 vault 增量实时推送到
-GitHub 私有仓库；本地 Obsidian 开机后经 obsidian-git 插件自动 pull，实现双链拉取。
+流程：智能体工作时 cm_brain_finalize / cm_github_push / 自动同步把 vault 的
+markdown 笔记**单向推送**到 GitHub 仓库（默认 cuohuatang/obsidian）。
+本地 vault 是唯一真相源；GitHub 仓库只是知识库存放地，插件**永不拉取**其内容。
 
 设计约束：
+- 只推不拉：push 用 --force（远端以本地为准），没有 pull / fetch 内容的操作；
 - token 只存本地 0600 config.json / 环境变量，绝不出现在返回、日志与 README；
 - 所有 git 输出经 _redact 脱敏后才返回给调用方；
 - 支持 file:// 与本地目录 remote（用于离线/测试，不注入 token）；
@@ -124,10 +126,15 @@ def setup(repo: str, token: str, branch: str = "main") -> dict[str, Any]:
 
 
 def push(message: str = "") -> dict[str, Any]:
-    """把 vault 全部增量 commit + push 到私有仓库（实时上传）。无变更则跳过。"""
+    """把 vault 的 markdown 笔记 commit + **强制推送**到仓库（只推不拉，远端以本地为准）。
+
+    --force 是单向推送模型的关键：本地 vault 是唯一真相源，GitHub 仓库只是知识库
+    存放地。禁止拉取后本地不会合并远端，普通 push 遇到远端领先会失败，故用 force
+    保证每次推送都成功、远端镜像始终等于本地。无变更则跳过。
+    """
     cred = config.load_credentials()
     _ensure_repo()
-    url = _remote_url(cred)
+    _remote_url(cred)  # 校验仓库/凭证已配置
     out, _ = _run(["git", "status", "--porcelain"], cwd=config.VAULT_PATH, cred=cred)
     if not out.strip():
         return {"pushed": False, "message": "无待提交变更", "changed_files": 0}
@@ -136,7 +143,8 @@ def push(message: str = "") -> dict[str, Any]:
     _run(["git", "add", "-A"], cwd=config.VAULT_PATH, cred=cred)
     _run(["git", "commit", "-m", msg], cwd=config.VAULT_PATH, cred=cred, check=False)
     branch = cred.get("branch", "main")
-    push_args = ["git", "push", "origin", f"HEAD:{branch}"]
+    # 只推不拉：--force 让远端仓库严格成为本地 vault 的镜像
+    push_args = ["git", "push", "--force", "origin", f"HEAD:{branch}"]
     out_p, _ = _run(push_args, cwd=config.VAULT_PATH, cred=cred)
     return {
         "pushed": True,
@@ -145,19 +153,6 @@ def push(message: str = "") -> dict[str, Any]:
         "branch": branch,
         "output": (out_p or "").strip()[:400],
     }
-
-
-def pull() -> dict[str, Any]:
-    """从私有仓库拉取并合并到本地 vault（Obsidian 开机可先由本工具拉，再打开即见）。"""
-    cred = config.load_credentials()
-    _ensure_repo()
-    url = _remote_url(cred)
-    branch = cred.get("branch", "main")
-    out_p, err_p = _run(["git", "pull", "--rebase", "origin", branch], cwd=config.VAULT_PATH, cred=cred, check=False)
-    if "CONFLICT" in (out_p + err_p):
-        _run(["git", "rebase", "--abort"], cwd=config.VAULT_PATH, cred=cred, check=False)
-        raise RuntimeError("拉取冲突（本地与云端同一文件有不同修改），已中止合并；建议先 cm_github_push 推送本地，再重试 pull。")
-    return {"pulled": True, "output": (out_p + err_p).strip()[:400]}
 
 
 def status() -> dict[str, Any]:
@@ -187,6 +182,7 @@ def status() -> dict[str, Any]:
         "branch": branch,
         "local_changes": local_changes,
         "ahead_local": ahead,  # 本地领先远端（未推送）
-        "behind_remote": behind,  # 远端领先本地（未拉取）
+        "behind_remote": behind,  # 仅本地缓存引用估算；插件只推不拉，不 fetch 远端内容
         "has_remote": has_repo,
+        "sync_mode": "push_only",  # 单向推送：本地 vault 是真相源，仓库只接收
     }

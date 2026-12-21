@@ -32,7 +32,6 @@ def test_all_tools_registered() -> None:
         # V0.3 GitHub 同步 4 工具
         "cm_github_setup",
         "cm_github_push",
-        "cm_github_pull",
         "cm_github_status",
         # V0.3 第二大脑 4 工具
         "cm_brain_process",
@@ -56,7 +55,8 @@ def test_all_tools_registered() -> None:
         "cm_autosync_run",
     }
     assert expected <= names, f"缺失工具: {expected - names}"
-    assert len(names) == 39, f"工具总数应为 39，实际 {len(names)}：{sorted(names)}"
+    assert "cm_github_pull" not in names, "V0.7.4 起禁止拉取，不应有 cm_github_pull 工具"
+    assert len(names) == 38, f"工具总数应为 38（移除 cm_github_pull），实际 {len(names)}：{sorted(names)}"
 
 
 def test_usage_resource_registered() -> None:

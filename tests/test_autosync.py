@@ -152,12 +152,14 @@ def test_all_autosync_tools_registered():
         assert name in tools
 
 
-def test_tool_count_is_39():
-    assert len(mcp._tool_manager.list_tools()) == 39
+def test_tool_count_is_38():
+    # V0.7.4 移除 cm_github_pull（禁止拉取），38 工具
+    assert len(mcp._tool_manager.list_tools()) == 38
+    assert "cm_github_pull" not in {t.name for t in mcp._tool_manager.list_tools()}
 
 
 def test_version_bumped():
-    assert __version__ == "0.7.3"
+    assert __version__ == "0.7.4"
 
 
 def test_sync_once_binds_remote_when_missing(monkeypatch, tmp_path):
@@ -183,6 +185,8 @@ def test_sync_once_binds_remote_when_missing(monkeypatch, tmp_path):
 
     autosync.sync_once(force=True)
     assert any(args[:2] == ["git", "remote"] and args[2] == "add" for args in calls), calls
+    # V0.7.4 只推不拉：绝不能出现 pull / fetch
+    assert not any(args[:2] in (["git", "pull"], ["git", "fetch"]) for args in calls), calls
 
 
 def test_sync_exe_includes_run_subcommand(monkeypatch):

@@ -1,10 +1,11 @@
-"""自动同步模块（每 120 分钟把 vault 增量静默推送到 GitHub 私有仓库）。
+"""自动同步模块（每 120 分钟把 vault 增量静默推送到 GitHub 仓库，只推不拉）。
 
 设计要点：
 - 频率写死 120 分钟，不可配置；推送全程静默（不写 stdout/stderr，日志脱敏）。
 - 双保险：包内守护线程（agent 会话内存活）+ 系统定时任务（脱离会话，每 120 分钟）。
 - 去重：文件锁 + last_sync 时间戳，MIN_INTERVAL 内不重复推送，避免 daemon 与 cron 撞车。
-- 冲突：push 前先 pull --rebase，降低多机并发推送同一仓库的冲突概率。
+- 只推不拉（V0.7.4）：本地 vault 是唯一真相源，仓库只是知识库存放地；绝不 pull/fetch
+  远端内容，push 用 --force 让远端严格等于本地，多机并发不再需要 rebase。
 - 安全：daemon 绝不写 stdout/stderr（MCP 走 stdio 协议，任何输出都会破坏握手）；
   日志写文件且经 token 脱敏。
 - 默认仓库：cuohuatang/obsidian（可用环境变量或 setup 覆盖）；token 每台机器本地配一次。
@@ -170,8 +171,9 @@ def setup(repo: str = DEFAULT_REPO, token: str | None = None, branch: str = DEFA
 
 # ---------- 单次同步 ----------
 def sync_once(message: str = "", force: bool = False) -> dict[str, Any]:
-    """执行一次同步：去重检查 → 文件锁 → pull --rebase → push → 写 state。
+    """执行一次同步：去重检查 → 文件锁 → 绑定 remote → 强制 push → 写 state。
 
+    只推不拉：不执行任何 git pull/fetch，远端仓库只是本地 vault 的镜像。
     返回 dict，绝不抛异常（daemon 与定时任务都要静默容错）。
     """
     try:
@@ -201,9 +203,7 @@ def sync_once(message: str = "", force: bool = False) -> dict[str, Any]:
                 github_sync._run(["git", "remote", "add", "origin", url], cwd=config.VAULT_PATH, cred=cred)
             else:
                 github_sync._run(["git", "remote", "set-url", "origin", url], cwd=config.VAULT_PATH, cred=cred)
-            # push 前先 rebase，降低多机并发冲突
-            branch = cred.get("branch", DEFAULT_BRANCH)
-            github_sync._run(["git", "pull", "--rebase", "origin", branch], cwd=config.VAULT_PATH, cred=cred, check=False)
+            # 只推不拉（V0.7.4）：不 pull/fetch，push 内部用 --force 让远端镜像本地
             result = github_sync.push(message or f"autosync {datetime.now().astimezone().isoformat(timespec='minutes')}")
             state.update({
                 "last_sync_ts": time.time(),

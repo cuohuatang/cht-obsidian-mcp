@@ -21,13 +21,15 @@ mcp = MCPServer(
     instructions=(
         "一体化第二大脑：自动记忆、自动总结、踩坑本(errlore式)、纠错台账(AgentRecall式)、"
         "Obsidian 嫁接、会话交接(session-handoff式)、技能沉淀(session-to-skill式)、"
-        "后台消化(GitHub 私有仓库实时同步 + MOC 双链导航)、Harness² 外壳优化(递归优化提示词/护栏/记忆/工具指导)。全部本地存储、免 API key；"
+        "后台消化(GitHub 仓库单向推送 + MOC 双链导航)、Harness² 外壳优化(递归优化提示词/护栏/记忆/工具指导)。全部本地存储、免 API key；"
         "混合检索（BM25 + TF-IDF 向量）。\n"
+        "★只推不拉：本插件只把本地 vault 的 markdown 笔记推送到 GitHub 知识库仓库（默认 cuohuatang/obsidian），"
+        "绝不从仓库拉取内容；本地 vault 是唯一真相源，远端只是接收端。没有 cm_github_pull 工具。\n"
         "接入任意 Agent（Claude Code/Cursor/Codex/OpenCode/Gemini CLI/豆包工作台等）后：\n"
         "1) 开工前：cm_memory_recall + cm_correction_check + cm_lesson_inject（带上 agent 参数）；\n"
         "2) 工作中：cm_memory_save / cm_lesson_add / cm_correction_log（填 agent 与 category 分类项目）；\n"
-        "3) 会话结束：cm_brain_finalize —— 自动周总结 + 技能建议 + 消化管线 + GitHub 实时上传；\n"
-        "4) 首次使用先 cm_vault_init，云端镜像先 cm_github_setup(repo, token, branch)；\n"
+        "3) 会话结束：cm_brain_finalize —— 自动周总结 + 技能建议 + 消化管线 + GitHub 单向上传；\n"
+        "4) 首次使用先 cm_vault_init，推送目标仓库先 cm_github_setup(repo, token, branch)；\n"
         "5) 环境存疑先 cm_doctor 一键自体检。\n"
         "6) 自动同步（随服务启动即运行）：默认仓库 cuohuatang/obsidian，推送频率写死每 120 分钟一次、自动静默，不可配置。\n"
         "   ★首次配置：服务器的 middleware 会在你首次调用任意工具时，若本机未配置，\n"
@@ -177,19 +179,13 @@ def cm_github_setup(repo: str, token: str, branch: str = "main") -> dict[str, An
 
 @mcp.tool()
 def cm_github_push(message: str = "") -> dict[str, Any]:
-    """把 vault 全部增量实时 push 到 GitHub 私有仓库。"""
+    """把 vault 的 markdown 笔记单向强制推送到 GitHub 仓库（只推不拉，远端以本地为准）。"""
     return github_sync.push(message)
 
 
 @mcp.tool()
-def cm_github_pull() -> dict[str, Any]:
-    """从 GitHub 私有仓库拉取合并到本地 vault。"""
-    return github_sync.pull()
-
-
-@mcp.tool()
 def cm_github_status() -> dict[str, Any]:
-    """本地与远端差异概览（待推送/待拉取数量，不含 token）。"""
+    """本地与远端差异概览（待推送数量，不含 token）。插件只推不拉，不会拉取远端内容。"""
     return github_sync.status()
 
 

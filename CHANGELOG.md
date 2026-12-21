@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 0.7.4 · 2026-12-21
+**变更（单向推送：只推不拉）**
+- 定位明确：GitHub 仓库（默认 `cuohuatang/obsidian`）只是**知识库存放地**，插件只把本地 vault 的 markdown 笔记**单向推送**上去，**永不拉取**仓库内容
+- `github_sync.push()` 改用 `git push --force`：本地 vault 是唯一真相源，远端严格镜像本地；禁止拉取后普通 push 遇远端领先会失败，force 保证每次推送成功
+- 删除 `git pull --rebase`：`autosync.sync_once()` 不再有任何 pull/fetch 操作
+- **移除 `cm_github_pull` 工具**，工具数 39 → 38；`cm_github_status` 增加 `sync_mode=push_only`
+- 更新 instructions / 各模块 docstring 为「只推不拉」语义
+- 测试 84 → 86 项全绿（新增 force 推送覆盖分叉远端、push 带 --force 且无 pull 两项）；MCP 握手验证 38 工具、无 cm_github_pull
+
 ## 0.7.3 · 2026-12-21
 **新增（首次配置自动弹窗 · MCP elicitation）**
 - 新增 middleware `autosync_setup_middleware`：agent 首次调用任意工具时，若本机未配置仓库/token，通过 **MCP elicitation** 请求客户端用自带 UI 弹出原生表单收集 ① 仓库 ② token ③ 分支，并自动保存；随后原工具照常执行。这是 MCP 协议内唯一能触发「agent 原生弹窗」的官方途径
