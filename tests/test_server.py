@@ -48,7 +48,7 @@ def test_all_tools_registered() -> None:
         "cm_harness2_run",
         "cm_harness2_judge",
         "cm_harness2_report",
-        # V0.7 每小时自动同步 5 工具
+        # V0.7 每 120 分钟自动静默同步 5 工具
         "cm_autosync_status",
         "cm_autosync_setup",
         "cm_autosync_install",

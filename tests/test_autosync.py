@@ -13,7 +13,8 @@ from cut_obsidian_mcp.server import mcp
 
 def test_default_repo_constant():
     assert autosync.DEFAULT_REPO == "cuohuatang/obsidian"
-    assert autosync.DEFAULT_INTERVAL_MIN == 60
+    assert autosync.FIXED_INTERVAL_MIN == 120
+    assert autosync.interval_minutes() == 120
     assert autosync.min_interval_sec() < autosync.interval_sec()
 
 
@@ -79,29 +80,21 @@ def test_sync_once_dedup(monkeypatch, tmp_path):
     assert called["n"] == 0  # 去重时不触碰 git
 
 
-def test_interval_minutes_from_config(monkeypatch):
-    monkeypatch.delenv("CUT_OBSIDIAN_AUTOSYNC_MINUTES", raising=False)
-    monkeypatch.setattr(autosync.config, "load_credentials", lambda: {"autosync_minutes": 15})
-    assert autosync.interval_minutes() == 15
-    assert autosync.interval_sec() == 900
-
-
-def test_interval_minutes_env_override(monkeypatch):
+def test_interval_is_fixed_120_ignoring_config_and_env(monkeypatch):
+    """频率写死 120 分钟，忽略 config 与环境变量，不接受任何覆盖。"""
     monkeypatch.setenv("CUT_OBSIDIAN_AUTOSYNC_MINUTES", "5")
     monkeypatch.setattr(autosync.config, "load_credentials", lambda: {"autosync_minutes": 15})
-    assert autosync.interval_minutes() == 5  # 环境变量优先
+    assert autosync.interval_minutes() == 120
+    assert autosync.interval_sec() == 7200
 
 
-def test_cron_expr_follows_interval(monkeypatch):
-    monkeypatch.setattr(autosync, "interval_minutes", lambda: 15)
-    assert autosync._cron_expr() == "*/15 * * * *"
-    monkeypatch.setattr(autosync, "interval_minutes", lambda: 60)
-    assert autosync._cron_expr() == "0 * * * *"
-    monkeypatch.setattr(autosync, "interval_minutes", lambda: 120)
+def test_cron_expr_fixed_every_two_hours():
+    """120 分钟 → cron 每 2 小时整点。"""
     assert autosync._cron_expr() == "0 */2 * * *"
 
 
-def test_setup_stores_interval(monkeypatch):
+def test_setup_ignores_minutes_arg(monkeypatch):
+    """传入 minutes 一律忽略，返回固定 120，且不写 autosync_minutes 到配置。"""
     saved = {}
 
     def fake_save(**kw):
@@ -109,16 +102,10 @@ def test_setup_stores_interval(monkeypatch):
         return {"repo": kw.get("repo", ""), "branch": kw.get("branch", "main"), "has_token": bool(kw.get("token"))}
 
     monkeypatch.setattr(autosync.config, "save_credentials", fake_save)
-    monkeypatch.setattr(autosync, "interval_minutes", lambda: 30)
     r = autosync.setup(repo="cuohuatang/obsidian", token="t", minutes=30)
-    assert saved["autosync_minutes"] == 30
-    assert r["interval_minutes"] == 30
-
-
-def test_setup_rejects_zero_interval(monkeypatch):
-    r = autosync.setup(minutes=0)
-    assert r["ok"] is False
-    assert "分钟" in r["error"]
+    assert "autosync_minutes" not in saved  # 不落盘频率
+    assert r["interval_minutes"] == 120
+    assert "写死" in r["note"]
 
 
 def test_status_needs_setup_false_with_token(monkeypatch, tmp_path):
@@ -152,9 +139,10 @@ def test_status_contains_default_repo(monkeypatch, tmp_path):
     monkeypatch.setattr(autosync, "_probe_schedule", lambda: {"installed": False, "method": "test"})
     s = autosync.status()
     assert s["default_repo"] == "cuohuatang/obsidian"
-    assert s["interval_minutes"] == 60
+    assert s["interval_minutes"] == 120
     assert s["needs_setup"] is True  # 无 token → 触发首次配置引导
     assert "cm_autosync_setup" in s["setup_prompt"]
+    assert "120" in s["setup_prompt"]  # 引导里说明频率写死
     assert "daemon" in s and "system_schedule" in s
 
 
@@ -169,7 +157,7 @@ def test_tool_count_is_39():
 
 
 def test_version_bumped():
-    assert __version__ == "0.7.1"
+    assert __version__ == "0.7.2"
 
 
 def test_sync_once_binds_remote_when_missing(monkeypatch, tmp_path):
@@ -215,6 +203,22 @@ def test_install_cron_command_has_run(monkeypatch, tmp_path):
     assert "autosync_cli run" in r["manual"], r
 
 
+def test_install_schtasks_uses_two_hour_modifier(monkeypatch):
+    """Windows schtasks 必须用 /SC HOURLY /MO 2（每 2 小时），与写死 120 分钟一致。"""
+    captured = {}
+
+    def fake_run(args, **kw):
+        captured["args"] = args
+        return type("P", (), {"returncode": 0, "stderr": ""})()
+
+    monkeypatch.setattr(autosync.platform, "system", lambda: "Windows")
+    monkeypatch.setattr(autosync.subprocess, "run", fake_run)
+    r = autosync.install_schedule()
+    assert r["ok"] is True
+    assert "/MO" in captured["args"] and "2" in captured["args"], captured["args"]
+    assert "HOURLY" in captured["args"]
+
+
 def test_cli_setup_output_no_token(monkeypatch, tmp_path, capsys):
     from cut_obsidian_mcp import autosync_cli
     monkeypatch.setattr(autosync, "setup", lambda **kw: {"repo": kw.get("repo"), "branch": "main", "has_token": bool(kw.get("token"))})
@@ -224,20 +228,20 @@ def test_cli_setup_output_no_token(monkeypatch, tmp_path, capsys):
     assert rc == 0
 
 
-def test_interactive_wizard_collects_three_fields(monkeypatch, capsys):
-    """交互向导三行：仓库(input) / token(getpass) / 频率(input)。"""
+def test_interactive_wizard_collects_two_fields(monkeypatch, capsys):
+    """交互向导两行：仓库(input) / token(getpass)；频率写死不再询问。"""
     import builtins
     import getpass
     from cut_obsidian_mcp import autosync_cli
 
-    answers = iter(["my/repo", "25"])
+    answers = iter(["my/repo"])  # 只有仓库一行 input；token 由 getpass
     monkeypatch.setattr(builtins, "input", lambda prompt="": next(answers))
     monkeypatch.setattr(getpass, "getpass", lambda prompt="": "mytoken123")
     captured = {}
 
     def fake_setup(**kw):
         captured.update(kw)
-        return {"repo": kw.get("repo"), "branch": "main", "interval_minutes": 30, "has_token": True}
+        return {"repo": kw.get("repo"), "branch": "main", "interval_minutes": 120, "has_token": True}
 
     monkeypatch.setattr(autosync_cli.autosync, "setup", fake_setup)
     rc = autosync_cli._interactive_setup()
@@ -245,5 +249,6 @@ def test_interactive_wizard_collects_three_fields(monkeypatch, capsys):
     assert rc == 0
     assert captured["repo"] == "my/repo"
     assert captured["token"] == "mytoken123"
-    assert captured["minutes"] == 25
+    assert "minutes" not in captured  # 不再传频率
+    assert "120" in out  # 提示频率写死
     assert "mytoken123" not in out  # token 不回显

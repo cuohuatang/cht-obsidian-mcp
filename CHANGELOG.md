@@ -1,5 +1,14 @@
 # CHANGELOG
 
+## 0.7.2 · 2026-12-21
+**变更（推送频率写死）**
+- 推送频率由可配置改为**写死 120 分钟一次、自动静默同步**，不接受任何配置覆盖
+- `interval_minutes()` 固定返回 120，忽略 config 的 `autosync_minutes` 与环境变量 `CUT_OBSIDIAN_AUTOSYNC_MINUTES`
+- cron 表达式固定 `0 */2 * * *`，launchd/schtasks 间隔固定 7200 秒；去重窗口联动
+- 交互向导从三行改为两行（仓库 + token），不再询问频率；`--interval-minutes` 参数保留但忽略（兼容旧调用）
+- `cm_autosync_setup` 去掉 interval_minutes 参数；instructions 与 setup_prompt 改为"频率写死 120 分钟"
+- 测试 77 → 75 项全绿
+
 ## 0.7.1 · 2026-12-21
 **新增（配置向导 + 频率可配置）**
 - `cut-obsidian-sync setup` 不带参数进入交互向导，依次询问三行：① GitHub 仓库地址 ② token（getpass 不回显）③ 自动上传频率（分钟）

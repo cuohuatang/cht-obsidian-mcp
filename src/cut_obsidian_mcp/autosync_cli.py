@@ -1,9 +1,11 @@
 """cut-obsidian-sync CLI：本机配置 + 安装/卸载系统定时任务。
 
+推送频率写死为每 120 分钟一次、自动静默同步，不可配置。
+
 用法：
-  cut-obsidian-sync setup                       # 交互式向导：依次询问仓库/token/频率（三行）
-  cut-obsidian-sync setup --repo X --token Y --interval-minutes 30   # 非交互
-  cut-obsidian-sync install                     # 注册系统每小时定时任务
+  cut-obsidian-sync setup                       # 交互式向导：依次询问仓库/token（两行）
+  cut-obsidian-sync setup --repo X --token Y    # 非交互
+  cut-obsidian-sync install                     # 注册系统定时任务（每 120 分钟）
   cut-obsidian-sync uninstall                   # 卸载定时任务
   cut-obsidian-sync status                      # 查看自动同步状态
   cut-obsidian-sync run                         # 立即同步一次（供定时任务调用，无输出）
@@ -22,7 +24,7 @@ from .modules import autosync
 
 
 def _interactive_setup() -> int:
-    """交互式向导：依次询问三行，直接输入、无需参数。"""
+    """交互式向导：依次询问两行（仓库/token），频率写死 120 分钟无需输入。"""
     print("=== cht-obsidian-mcp 自动同步配置 ===")
     print("（按回车采用默认值；token 不会回显到屏幕）\n")
 
@@ -33,13 +35,9 @@ def _interactive_setup() -> int:
     if not token:
         token = os.environ.get("GITHUB_TOKEN") or os.environ.get("CUT_OBSIDIAN_GITHUB_TOKEN") or ""
 
-    raw = input(f"③ 自动上传频率（分钟）[默认 {autosync.DEFAULT_INTERVAL_MIN}]: ").strip()
-    if not raw.isdigit() or int(raw) <= 0:
-        minutes = autosync.DEFAULT_INTERVAL_MIN
-    else:
-        minutes = int(raw)
+    print(f"③ 推送频率：已写死为每 {autosync.FIXED_INTERVAL_MIN} 分钟自动静默同步（不可配置）")
 
-    result = autosync.setup(repo=repo, token=token, minutes=minutes)
+    result = autosync.setup(repo=repo, token=token)
     print("\n=== 配置完成 ===")
     print(json.dumps(result, ensure_ascii=False, indent=2))
     print("\n下一步：运行 `cut-obsidian-sync install` 注册系统定时任务（脱离 agent 会话真正定时上传）。")
@@ -50,12 +48,12 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="cut-obsidian-sync", description="cht-obsidian-mcp 自动同步到 GitHub")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_setup = sub.add_parser("setup", help="配置仓库/token/频率（不带参数则进入交互向导）")
+    p_setup = sub.add_parser("setup", help="配置仓库/token（不带参数则进入交互向导；频率固定120分钟）")
     p_setup.add_argument("--repo", default=None, help=f"仓库 owner/repo（默认 {autosync.DEFAULT_REPO}）")
     p_setup.add_argument("--token", default=None, help="GitHub token（建议用环境变量 GITHUB_TOKEN 传入）")
-    p_setup.add_argument("--interval-minutes", type=int, default=None, help=f"自动上传频率分钟（默认 {autosync.DEFAULT_INTERVAL_MIN}）")
+    p_setup.add_argument("--interval-minutes", type=int, default=None, help="已废弃：频率写死 120 分钟，此参数忽略")
 
-    sub.add_parser("install", help="注册系统定时任务（按配置频率）")
+    sub.add_parser("install", help="注册系统定时任务（每 120 分钟）")
     sub.add_parser("uninstall", help="卸载系统定时任务")
     sub.add_parser("status", help="查看自动同步状态")
     p_run = sub.add_parser("run", help="立即同步一次（定时任务内部调用）")
@@ -69,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
             return _interactive_setup()
         repo = args.repo or autosync.DEFAULT_REPO
         token = args.token or os.environ.get("GITHUB_TOKEN") or os.environ.get("CUT_OBSIDIAN_GITHUB_TOKEN")
-        result = autosync.setup(repo=repo, token=token, minutes=args.interval_minutes)
+        result = autosync.setup(repo=repo, token=token)  # 频率固定 120 分钟，--interval-minutes 忽略
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0 if result.get("has_token") else 1
 

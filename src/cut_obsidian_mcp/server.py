@@ -27,10 +27,10 @@ mcp = MCPServer(
         "3) 会话结束：cm_brain_finalize —— 自动周总结 + 技能建议 + 消化管线 + GitHub 实时上传；\n"
         "4) 首次使用先 cm_vault_init，云端镜像先 cm_github_setup(repo, token, branch)；\n"
         "5) 环境存疑先 cm_doctor 一键自体检。\n"
-        "6) 自动同步（随服务启动即运行）：默认仓库 cuohuatang/obsidian，守护进程按配置频率自动推送。\n"
-        "   ★首次连接必须做：调用 cm_autosync_status；若 needs_setup=true，用你的界面向用户索要三项——\n"
-        "   ① GitHub 仓库地址（默认 cuohuatang/obsidian）② GitHub token（需 repo 权限）③ 自动上传频率（分钟，默认 60），\n"
-        "   再调用 cm_autosync_setup(repo, token, interval_minutes) 完成配置；最后 cm_autosync_install 注册系统定时任务。\n"
+        "6) 自动同步（随服务启动即运行）：默认仓库 cuohuatang/obsidian，推送频率写死每 120 分钟一次、自动静默，不可配置。\n"
+        "   ★首次连接必须做：调用 cm_autosync_status；若 needs_setup=true，用你的界面向用户索要两项——\n"
+        "   ① GitHub 仓库地址（默认 cuohuatang/obsidian）② GitHub token（需 repo 权限），\n"
+        "   再调用 cm_autosync_setup(repo, token) 完成配置；最后 cm_autosync_install 注册系统定时任务。\n"
         "   token 只存本地 0600 文件，绝不回显、不入日志。\n\n"
         + STANDING_ORDERS
     ),
@@ -298,7 +298,7 @@ def cm_harness2_report(bench: str, k: str = "1", mode: str = "parallel", substra
     return harness.report(bench, k, mode, substrate, subset, timeout, workdir)
 
 
-# ---------- ⑪ 每小时自动同步（V0.7）----------
+# ---------- ⑪ 每 120 分钟自动静默同步（V0.7）----------
 @mcp.tool()
 def cm_autosync_status() -> dict[str, Any]:
     """查看自动同步状态：守护线程/系统定时任务是否就绪、凭证、上次同步时间。"""
@@ -306,23 +306,23 @@ def cm_autosync_status() -> dict[str, Any]:
 
 
 @mcp.tool()
-def cm_autosync_setup(repo: str = "cuohuatang/obsidian", token: str | None = None, branch: str = "main", interval_minutes: int | None = None) -> dict[str, Any]:
-    """本机一次性配置自动同步的三项：仓库地址、token、上传频率（分钟）。token 只写本地 0600 文件，绝不回显。
+def cm_autosync_setup(repo: str = "cuohuatang/obsidian", token: str | None = None, branch: str = "main") -> dict[str, Any]:
+    """本机一次性配置仓库 + token。推送频率写死 120 分钟一次、自动静默，不可配置。
 
-    【首次配置】若 cm_autosync_status 返回 needs_setup=true，请向用户索要这三项后调用本工具。
+    【首次配置】若 cm_autosync_status 返回 needs_setup=true，请向用户索要仓库和 token 后调用本工具。
     """
-    return autosync.setup(repo, token, branch, interval_minutes)
+    return autosync.setup(repo, token, branch)
 
 
 @mcp.tool()
 def cm_autosync_install() -> dict[str, Any]:
-    """注册系统每小时定时任务（cron/launchd/schtasks），脱离 agent 会话真正每小时同步。"""
+    """注册系统定时任务（cron/launchd/schtasks），脱离 agent 会话每 120 分钟静默同步。"""
     return autosync.install_schedule()
 
 
 @mcp.tool()
 def cm_autosync_uninstall() -> dict[str, Any]:
-    """卸载系统每小时定时任务。"""
+    """卸载系统自动同步定时任务。"""
     return autosync.uninstall_schedule()
 
 

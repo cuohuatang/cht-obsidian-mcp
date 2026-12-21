@@ -1,7 +1,8 @@
-"""自动同步模块（每小时把 vault 增量推送到 GitHub 私有仓库）。
+"""自动同步模块（每 120 分钟把 vault 增量静默推送到 GitHub 私有仓库）。
 
 设计要点：
-- 双保险：包内守护线程（agent 会话内存活）+ 系统定时任务（脱离会话，真正每小时）。
+- 频率写死 120 分钟，不可配置；推送全程静默（不写 stdout/stderr，日志脱敏）。
+- 双保险：包内守护线程（agent 会话内存活）+ 系统定时任务（脱离会话，每 120 分钟）。
 - 去重：文件锁 + last_sync 时间戳，MIN_INTERVAL 内不重复推送，避免 daemon 与 cron 撞车。
 - 冲突：push 前先 pull --rebase，降低多机并发推送同一仓库的冲突概率。
 - 安全：daemon 绝不写 stdout/stderr（MCP 走 stdio 协议，任何输出都会破坏握手）；
@@ -31,8 +32,9 @@ from . import github_sync
 # ---------- 常量 ----------
 DEFAULT_REPO = "cuohuatang/obsidian"          # 用户指定的统一云端仓库
 DEFAULT_BRANCH = "main"
-DEFAULT_INTERVAL_MIN = 60                      # 默认每 60 分钟同步一次
-INTERVAL_SEC = DEFAULT_INTERVAL_MIN * 60       # 兼容旧常量引用（实际用 interval_sec()）
+FIXED_INTERVAL_MIN = 120                       # 推送频率写死：每 120 分钟自动静默同步一次
+DEFAULT_INTERVAL_MIN = FIXED_INTERVAL_MIN      # 兼容旧引用
+INTERVAL_SEC = FIXED_INTERVAL_MIN * 60         # 兼容旧常量引用（实际用 interval_sec()）
 LOCK_FILE = config.APP_DIR / "autosync.lock"
 LOG_FILE = config.APP_DIR / "autosync.log"
 STATE_FILE = config.APP_DIR / "autosync.state.json"
@@ -43,20 +45,10 @@ _daemon_stop = threading.Event()
 _daemon_lock = threading.Lock()
 
 
-# ---------- 可配置频率 ----------
+# ---------- 推送频率（写死 120 分钟，不可配置） ----------
 def interval_minutes() -> int:
-    """读取配置的自动上传频率（分钟），默认 60。环境变量可覆盖。"""
-    env_val = os.environ.get("CUT_OBSIDIAN_AUTOSYNC_MINUTES", "").strip()
-    if env_val.isdigit() and int(env_val) > 0:
-        return int(env_val)
-    try:
-        cred = config.load_credentials()
-        val = cred.get("autosync_minutes")
-        if val is not None and int(val) > 0:
-            return int(val)
-    except Exception:  # noqa: BLE001
-        pass
-    return DEFAULT_INTERVAL_MIN
+    """推送频率写死为 120 分钟一次，自动静默同步，不接受任何配置覆盖。"""
+    return FIXED_INTERVAL_MIN
 
 
 def interval_sec() -> int:
@@ -64,7 +56,7 @@ def interval_sec() -> int:
 
 
 def min_interval_sec() -> int:
-    """去重窗口：频率的 90%，但至少 2 分钟、至多 55 分钟。"""
+    """去重窗口：比同步间隔短 1 分钟，但至少 2 分钟、至多 55 分钟。"""
     return max(120, min(interval_sec() - 60, 55 * 60))
 
 
@@ -158,26 +150,21 @@ def ensure_default_repo() -> dict[str, Any]:
 
 def setup(repo: str = DEFAULT_REPO, token: str | None = None, branch: str = DEFAULT_BRANCH,
           minutes: int | None = None, save_token: bool = True) -> dict[str, Any]:
-    """本机一次性配置：仓库 + token + 自动上传频率（分钟）。token 只写本地，绝不回显。
+    """本机一次性配置仓库 + token。推送频率写死 120 分钟、自动静默，不接受覆盖。
 
-    minutes 为 None 时保留现有频率；save_token=False 时只更新仓库/频率，不覆盖已有 token。
+    minutes 参数仅为兼容旧调用保留，传入值一律忽略；save_token=False 时只更新仓库，不覆盖已有 token。
     """
-    extra: dict[str, Any] = {}
-    if minutes is not None:
-        if int(minutes) <= 0:
-            return {"ok": False, "error": "自动上传频率必须 > 0 分钟"}
-        extra["autosync_minutes"] = int(minutes)
-    kwargs: dict[str, Any] = {"repo": repo, "branch": branch, **extra}
+    kwargs: dict[str, Any] = {"repo": repo, "branch": branch}
     if token and save_token:
         kwargs["token"] = token
     cred = config.save_credentials(**kwargs)
-    final_minutes = extra.get("autosync_minutes", interval_minutes())
-    _log(f"配置已更新（仓库={repo}，频率={final_minutes} 分钟，token 已脱敏）")
+    _log(f"配置已更新（仓库={repo}，频率固定 {FIXED_INTERVAL_MIN} 分钟，token 已脱敏）")
     return {
         "repo": cred.get("repo", ""),
         "branch": cred.get("branch", DEFAULT_BRANCH),
-        "interval_minutes": final_minutes,
+        "interval_minutes": FIXED_INTERVAL_MIN,
         "has_token": bool(cred.get("has_token")) or bool((cred.get("token") or "").strip() or (cred.get("ssh_key") or "").strip()),
+        "note": f"推送频率已写死为每 {FIXED_INTERVAL_MIN} 分钟自动静默同步，不可配置",
     }
 
 
@@ -282,7 +269,7 @@ def _sync_exe() -> str:
 
 
 def _cron_expr() -> str:
-    """按配置频率生成 cron 表达式：60 分钟→每小时整点；否则 */N 分钟。"""
+    """生成固定 cron 表达式：120 分钟 → 每 2 小时整点（0 */2 * * *）。"""
     m = interval_minutes()
     if m >= 60 and m % 60 == 0:
         return f"0 */{m // 60} * * *" if m > 60 else "0 * * * *"
@@ -290,7 +277,7 @@ def _cron_expr() -> str:
 
 
 def install_schedule() -> dict[str, Any]:
-    """注册系统定时任务（真正脱离 agent 会话，按配置频率同步）。"""
+    """注册系统定时任务（真正脱离 agent 会话，每 120 分钟同步）。"""
     system = platform.system()
     exe = _sync_exe()
     cron = _cron_expr()
@@ -331,11 +318,12 @@ def install_schedule() -> dict[str, Any]:
             task = "cut-obsidian-autosync"
             cmd = f'cmd /c "{exe} >> {LOG_FILE} 2>&1"'
             subprocess.run(["schtasks", "/Delete", "/TN", task, "/F"], capture_output=True)
-            proc = subprocess.run(["schtasks", "/Create", "/TN", task, "/TR", cmd, "/SC", "HOURLY", "/F"], capture_output=True, text=True)
+            # /SC HOURLY /MO 2 = 每 2 小时（120 分钟），与写死频率一致
+            proc = subprocess.run(["schtasks", "/Create", "/TN", task, "/TR", cmd, "/SC", "HOURLY", "/MO", "2", "/F"], capture_output=True, text=True)
             return {"ok": proc.returncode == 0, "platform": system, "method": "schtasks", "task": task,
                     "error": proc.stderr.strip()[:300] if proc.returncode != 0 else ""}
 
-        return {"ok": False, "platform": system, "reason": "未支持的平台，请手动配置每小时定时任务", "manual": f"{exe} run"}
+        return {"ok": False, "platform": system, "reason": "未支持的平台，请手动配置每 120 分钟的定时任务", "manual": f"{exe} run"}
     except Exception as exc:  # noqa: BLE001
         return {"ok": False, "platform": system, "error": str(exc)[:300]}
 
@@ -376,8 +364,8 @@ def status() -> dict[str, Any]:
         "needs_setup": needs_setup,
         "setup_prompt": (
             "首次使用：请向用户索要 ① GitHub 仓库地址（默认 cuohuatang/obsidian）"
-            "② GitHub token（需 repo 权限）③ 自动上传频率（分钟，默认 60），"
-            "然后调用 cm_autosync_setup(repo, token, interval_minutes) 完成配置。"
+            "② GitHub token（需 repo 权限），然后调用 cm_autosync_setup(repo, token) 完成配置。"
+            f"推送频率已写死为每 {FIXED_INTERVAL_MIN} 分钟自动静默同步，无需也无法配置。"
         ) if needs_setup else "",
         "daemon": daemon_status(),
         "system_schedule": _probe_schedule(),

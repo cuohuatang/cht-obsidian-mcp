@@ -3,8 +3,8 @@
 一体化 **第二大脑** MCP 服务器：**自动记忆 + 自动总结 + 踩坑本(errlore式) + 纠错台账(AgentRecall式) + Obsidian 嫁接(obsidian-mcp式) + 会话交接(session-handoff式) + 技能沉淀(session-to-skill式) + GitHub 私有仓库实时同步 + Harness² 外壳优化（递归优化提示词/护栏/记忆/工具指导）**。
 免费、免 API key、纯本地，一套工具接入所有支持 MCP 的 Agent（Claude Code / Cursor / Codex / OpenCode / Gemini CLI / 豆包工作台等）。
 
-> 当前状态：**V0.7.1**（39 工具，GitHub 仓库 `cuohuatang/cht-obsidian-mcp`；自动同步默认目标仓库 `cuohuatang/obsidian`）。
-> V0.7 新增自动同步，V0.7.1 新增**配置向导 + 频率可配置**：`cut-obsidian-sync setup` 交互输入仓库/token/频率三项，守护线程随服务自动启动，按配置频率上传；详见[通用接入配置.md](通用接入配置.md)第五节。
+> 当前状态：**V0.7.2**（39 工具，GitHub 仓库 `cuohuatang/cht-obsidian-mcp`；自动同步默认目标仓库 `cuohuatang/obsidian`）。
+> 自动同步：守护线程随服务启动，**推送频率写死每 120 分钟一次、自动静默**；首次配置只需仓库 + token（`cut-obsidian-sync setup` 向导）；详见[通用接入配置.md](通用接入配置.md)第五节。
 > V0.3 核心 = **第二大脑 + 云端镜像**：智能体工作时后台自动消化其各分类项目 → 提炼/总结/萃取成工作流 → 打标签 → 双链 → 实时上传 GitHub 私有仓库 → 本地 Obsidian 开机经 obsidian-git 自动拉取。
 > V0.5 起提供**云端多用户版**（GitHub OAuth 登录、每用户隔离、即存即推、即焚），V0.6 **嫁接 Harness²**（Google Research 递归 Agent Harness 优化框架）：`cm_harness2_*` 7 工具 + `cm_doctor` 自体检，优化经验闭环沉淀回第二大脑。完整设计见 [DESIGN.md](DESIGN.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)，第三方署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
@@ -53,7 +53,7 @@ Claude Code：`claude mcp add cut-obsidian -- uvx cut-obsidian-mcp`，或写入 
 | **第二大脑（V0.3）** | `cm_brain_process` `cm_brain_finalize` `cm_brain_moc` `cm_brain_status` |
 | **自体检（V0.6）** | `cm_doctor` |
 | **Harness² 嫁接（V0.6）** | `cm_harness2_doctor` `cm_harness2_demo` `cm_harness2_setup` `cm_harness2_check` `cm_harness2_run` `cm_harness2_judge` `cm_harness2_report`（另提供 `harness2://usage` 资源） |
-| **每小时自动同步（V0.7）** | `cm_autosync_status` `cm_autosync_setup` `cm_autosync_install` `cm_autosync_uninstall` `cm_autosync_run` |
+| **每 120 分钟自动静默同步（V0.7）** | `cm_autosync_status` `cm_autosync_setup` `cm_autosync_install` `cm_autosync_uninstall` `cm_autosync_run` |
 
 ## V0.3 核心玩法：第二大脑 + GitHub 私有仓库实时同步
 
