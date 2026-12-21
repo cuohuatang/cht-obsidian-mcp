@@ -11,11 +11,13 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import __version__
+from .elicitation import autosync_setup_middleware
 from .modules import autosync, brain, corrections, github_sync, handoff, harness, lessons, memory, obsidian, skillcraft, summarize
 from .modules.harness import STANDING_ORDERS
 
 mcp = MCPServer(
     name="cut-obsidian-mcp",
+    middleware=[autosync_setup_middleware],
     instructions=(
         "一体化第二大脑：自动记忆、自动总结、踩坑本(errlore式)、纠错台账(AgentRecall式)、"
         "Obsidian 嫁接、会话交接(session-handoff式)、技能沉淀(session-to-skill式)、"
@@ -28,10 +30,11 @@ mcp = MCPServer(
         "4) 首次使用先 cm_vault_init，云端镜像先 cm_github_setup(repo, token, branch)；\n"
         "5) 环境存疑先 cm_doctor 一键自体检。\n"
         "6) 自动同步（随服务启动即运行）：默认仓库 cuohuatang/obsidian，推送频率写死每 120 分钟一次、自动静默，不可配置。\n"
-        "   ★首次连接必须做：调用 cm_autosync_status；若 needs_setup=true，用你的界面向用户索要两项——\n"
-        "   ① GitHub 仓库地址（默认 cuohuatang/obsidian）② GitHub token（需 repo 权限），\n"
-        "   再调用 cm_autosync_setup(repo, token) 完成配置；最后 cm_autosync_install 注册系统定时任务。\n"
-        "   token 只存本地 0600 文件，绝不回显、不入日志。\n\n"
+        "   ★首次配置：服务器的 middleware 会在你首次调用任意工具时，若本机未配置，\n"
+        "   通过 MCP elicitation 弹出原生表单向用户索要 ① GitHub 仓库地址（默认 cuohuatang/obsidian）\n"
+        "   ② GitHub token（需 repo 权限），并自动保存。若你的客户端不支持 elicitation，\n"
+        "   则改用你的界面向用户索要这两项，再调用 cm_autosync_setup(repo, token) 完成配置。\n"
+        "   配置后调用 cm_autosync_install 注册系统定时任务（脱离会话）。token 只存本地 0600 文件，绝不回显、不入日志。\n\n"
         + STANDING_ORDERS
     ),
 )

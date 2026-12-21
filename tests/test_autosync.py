@@ -157,7 +157,7 @@ def test_tool_count_is_39():
 
 
 def test_version_bumped():
-    assert __version__ == "0.7.2"
+    assert __version__ == "0.7.3"
 
 
 def test_sync_once_binds_remote_when_missing(monkeypatch, tmp_path):

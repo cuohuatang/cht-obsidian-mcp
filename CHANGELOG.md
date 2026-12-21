@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## 0.7.3 · 2026-12-21
+**新增（首次配置自动弹窗 · MCP elicitation）**
+- 新增 middleware `autosync_setup_middleware`：agent 首次调用任意工具时，若本机未配置仓库/token，通过 **MCP elicitation** 请求客户端用自带 UI 弹出原生表单收集 ① 仓库 ② token ③ 分支，并自动保存；随后原工具照常执行。这是 MCP 协议内唯一能触发「agent 原生弹窗」的官方途径
+- 客户端支持 elicitation 才弹窗；不支持的客户端静默降级（靠 instructions 引导手动配置），绝不报错、绝不影响工具调用
+- 配置/查询类工具（`cm_autosync_*`）不触发弹窗；用户 decline/cancel 后本进程不再重复弹窗
+- 全程容错：initialize 阶段不拦截（避免死锁）、弹窗异常静默降级；token 只在表单内收集，保存走本地 0600 文件
+- 版本：0.7.2 → 0.7.3；测试 76 → 84 项全绿（新增 8 项 elicitation 测试）；真实 MCP stdio 端到端验证弹窗触发与降级两种路径通过
+
 ## 0.7.2 · 2026-12-21
 **变更（推送频率写死）**
 - 推送频率由可配置改为**写死 120 分钟一次、自动静默同步**，不接受任何配置覆盖
