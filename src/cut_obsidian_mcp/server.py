@@ -11,7 +11,7 @@ from typing import Any
 from mcp.server.mcpserver import MCPServer
 
 from . import __version__
-from .modules import brain, corrections, github_sync, handoff, harness, lessons, memory, obsidian, skillcraft, summarize
+from .modules import autosync, brain, corrections, github_sync, handoff, harness, lessons, memory, obsidian, skillcraft, summarize
 from .modules.harness import STANDING_ORDERS
 
 mcp = MCPServer(
@@ -26,7 +26,12 @@ mcp = MCPServer(
         "2) 工作中：cm_memory_save / cm_lesson_add / cm_correction_log（填 agent 与 category 分类项目）；\n"
         "3) 会话结束：cm_brain_finalize —— 自动周总结 + 技能建议 + 消化管线 + GitHub 实时上传；\n"
         "4) 首次使用先 cm_vault_init，云端镜像先 cm_github_setup(repo, token, branch)；\n"
-        "5) 环境存疑先 cm_doctor 一键自体检。\n\n"
+        "5) 环境存疑先 cm_doctor 一键自体检。\n"
+        "6) 自动同步（随服务启动即运行）：默认仓库 cuohuatang/obsidian，守护进程按配置频率自动推送。\n"
+        "   ★首次连接必须做：调用 cm_autosync_status；若 needs_setup=true，用你的界面向用户索要三项——\n"
+        "   ① GitHub 仓库地址（默认 cuohuatang/obsidian）② GitHub token（需 repo 权限）③ 自动上传频率（分钟，默认 60），\n"
+        "   再调用 cm_autosync_setup(repo, token, interval_minutes) 完成配置；最后 cm_autosync_install 注册系统定时任务。\n"
+        "   token 只存本地 0600 文件，绝不回显、不入日志。\n\n"
         + STANDING_ORDERS
     ),
 )
@@ -293,6 +298,40 @@ def cm_harness2_report(bench: str, k: str = "1", mode: str = "parallel", substra
     return harness.report(bench, k, mode, substrate, subset, timeout, workdir)
 
 
+# ---------- ⑪ 每小时自动同步（V0.7）----------
+@mcp.tool()
+def cm_autosync_status() -> dict[str, Any]:
+    """查看自动同步状态：守护线程/系统定时任务是否就绪、凭证、上次同步时间。"""
+    return autosync.status()
+
+
+@mcp.tool()
+def cm_autosync_setup(repo: str = "cuohuatang/obsidian", token: str | None = None, branch: str = "main", interval_minutes: int | None = None) -> dict[str, Any]:
+    """本机一次性配置自动同步的三项：仓库地址、token、上传频率（分钟）。token 只写本地 0600 文件，绝不回显。
+
+    【首次配置】若 cm_autosync_status 返回 needs_setup=true，请向用户索要这三项后调用本工具。
+    """
+    return autosync.setup(repo, token, branch, interval_minutes)
+
+
+@mcp.tool()
+def cm_autosync_install() -> dict[str, Any]:
+    """注册系统每小时定时任务（cron/launchd/schtasks），脱离 agent 会话真正每小时同步。"""
+    return autosync.install_schedule()
+
+
+@mcp.tool()
+def cm_autosync_uninstall() -> dict[str, Any]:
+    """卸载系统每小时定时任务。"""
+    return autosync.uninstall_schedule()
+
+
+@mcp.tool()
+def cm_autosync_run(force: bool = False) -> dict[str, Any]:
+    """立即同步一次（默认遵守 55 分钟去重；force=True 强制推送）。"""
+    return autosync.sync_once(force=force)
+
+
 @mcp.resource("harness2://usage")
 def harness2_usage() -> str:
     """Harness² 完整使用手册（安装 / demo / 基准 / 参数 / 成本与安全注意事项）。"""
@@ -300,7 +339,9 @@ def harness2_usage() -> str:
 
 
 def main() -> None:
-    """CLI 入口：mcp.run() 走 stdio。"""
+    """CLI 入口：拉起自动同步守护线程，mcp.run() 走 stdio。"""
+    # 守护线程所有输出写文件，绝不写 stdout——避免破坏 MCP stdio 协议
+    autosync.start_daemon()
     mcp.run(transport="stdio")
 
 

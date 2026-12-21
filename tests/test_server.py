@@ -48,9 +48,15 @@ def test_all_tools_registered() -> None:
         "cm_harness2_run",
         "cm_harness2_judge",
         "cm_harness2_report",
+        # V0.7 每小时自动同步 5 工具
+        "cm_autosync_status",
+        "cm_autosync_setup",
+        "cm_autosync_install",
+        "cm_autosync_uninstall",
+        "cm_autosync_run",
     }
     assert expected <= names, f"缺失工具: {expected - names}"
-    assert len(names) == 34, f"工具总数应为 34，实际 {len(names)}：{sorted(names)}"
+    assert len(names) == 39, f"工具总数应为 39，实际 {len(names)}：{sorted(names)}"
 
 
 def test_usage_resource_registered() -> None:

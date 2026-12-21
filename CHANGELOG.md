@@ -1,5 +1,26 @@
 # CHANGELOG
 
+## 0.7.1 · 2026-12-21
+**新增（配置向导 + 频率可配置）**
+- `cut-obsidian-sync setup` 不带参数进入交互向导，依次询问三行：① GitHub 仓库地址 ② token（getpass 不回显）③ 自动上传频率（分钟）
+- 上传频率从硬编码 60 分钟改为可配置：存 `config.json` 的 `autosync_minutes`，`CUT_OBSIDIAN_AUTOSYNC_MINUTES` 环境变量可覆盖；daemon 间隔、去重窗口、cron/launchd/schtasks 表达式全部按频率联动
+- `cm_autosync_setup` 增加 `interval_minutes` 参数；`cm_autosync_status` 增加 `needs_setup` + `setup_prompt`，首次连接引导 agent 用界面向用户索要三项配置
+- MCP instructions 增加首次配置引导（★标记），任何 agent 连接后自动引导配置
+- 修复 `setup()` 参数名遮蔽模块函数的 bug；修复 has_token 判断（读 config 返回的 has_token 字段）
+- 测试 70 → 77 项全绿
+
+## 0.7.0 · 2026-12-21
+**新增（每小时自动同步）**
+- 目标：任何 agent 只要安装本插件，其写入 vault 的记录每小时自动上传到 `cuohuatang/obsidian` 私有仓库
+- 新增 `modules/autosync.py`：双保险调度——包内守护线程（agent 会话内存活）+ 系统定时任务（cron/launchd/schtasks，脱离会话）；文件锁 + 55 分钟去重避免双保险撞车；push 前 `pull --rebase` 降低多机并发冲突
+- 新增 `cut-obsidian-sync` CLI：`setup`（本机一次配 token，0600 文件）/ `install` / `uninstall` / `status` / `run`（供定时任务调用）
+- 新增 5 个 MCP 工具 `cm_autosync_*`；默认仓库 `cuohuatang/obsidian` 写入代码默认值，token 每台机器本地配一次、绝不回显/入日志
+- 守护线程所有输出写 `~/.cut-obsidian/autosync.log`，绝不污染 MCP stdio 协议（已用真实客户端握手验证）
+- 工具总数 34 → 39；测试 56 → 70 项全绿
+
+**注意**
+- 与 obsidian-git 自动 push 二选一，不可同时推同一仓库（避免冲突）；新模式与 Obsidian 客户端解耦
+
 ## 0.6.1 · 2026-11-03
 **新增（Self Improving 错题本 · WebUI 化）**
 - 用户控制台新增第三张主页卡片「🩹 纠错本 · Self Improving」与对应视图，直接映射抖音推广的 Self Improving 技能：
