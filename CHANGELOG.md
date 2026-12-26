@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## 0.8.1 · 2026-12-26
+**变更（嫁接 AgentPilot 策略教练，本地免 key 省 token）**
+- 参照 V0.6 嫁接 Harness² 的模式，接入 [HKUDS/AgentPilot](https://github.com/HKUDS/AgentPilot)（MIT）「给现有 Agent 当教练、省 token」的理念：
+  不重新实现 9B 策略模型逻辑，而是用第二大脑（记忆/踩坑本/纠错台账/工作流）作为「真实反馈证据」做本地免 key 的教练闭环
+- 新增 `modules/agentpilot.py` + 6 个 `cm_agentpilot_*` 工具：`brief`（开工前教练简报，压成「下一步建议+必避坑+预算提示」）、
+  `next_move`（继续/换方向/收手与预算分配）、`trial_log`（试错记录沉淀回第二大脑）、`policy`（各方向成功率统计）、
+  `doctor`（体检）、`install`（真实 AgentPilot skill 安装指引）
+- 新增 `agentpilot://usage` 资源（`references/agentpilot-usage.md`）与 `AGENTPILOT_STANDING_ORDERS` 常驻指令（开工前先拿简报、少烧 token）
+- `cm_doctor` 增加 `agentpilot_coach` 检查项
+- 明确同生态定位：AgentPilot=教练省 token / Hermes=常驻自治框架 / Songe=本地模型空闲蒸馏适配器，三者互补
+- 双铁律不变（只推不拉、每 agent 独立分支）；教练模块纯本地统计，不调用外部模型、不花 token、不读凭证
+- 工具数 38 → 44；测试 89 → 99 项全绿；真实 MCP 握手验证 44 工具、资源、常驻指令与本地零成本简报
+
 ## 0.8.0 · 2026-12-21
 **变更（多 Agent 分支隔离，双铁律正式固化）**
 - 确立**两条不可更改的铁律**：①只推不拉 ②每个 agent 知识库互不覆盖

@@ -167,14 +167,14 @@ def test_all_autosync_tools_registered():
         assert name in tools
 
 
-def test_tool_count_is_38():
-    # V0.7.4 移除 cm_github_pull（禁止拉取），38 工具
-    assert len(mcp._tool_manager.list_tools()) == 38
+def test_tool_count_is_44():
+    # V0.7.4 移除 cm_github_pull（38 工具）；V0.8.1 新增 6 个 cm_agentpilot_*（44 工具）
+    assert len(mcp._tool_manager.list_tools()) == 44
     assert "cm_github_pull" not in {t.name for t in mcp._tool_manager.list_tools()}
 
 
 def test_version_bumped():
-    assert __version__ == "0.8.0"
+    assert __version__ == "0.8.1"
 
 
 def test_sync_once_binds_remote_when_missing(monkeypatch, tmp_path):

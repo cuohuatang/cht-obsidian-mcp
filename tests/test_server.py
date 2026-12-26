@@ -56,7 +56,7 @@ def test_all_tools_registered() -> None:
     }
     assert expected <= names, f"缺失工具: {expected - names}"
     assert "cm_github_pull" not in names, "V0.7.4 起禁止拉取，不应有 cm_github_pull 工具"
-    assert len(names) == 38, f"工具总数应为 38（移除 cm_github_pull），实际 {len(names)}：{sorted(names)}"
+    assert len(names) == 44, f"工具总数应为 44（38 + 6 个 cm_agentpilot_*），实际 {len(names)}：{sorted(names)}"
 
 
 def test_usage_resource_registered() -> None:

@@ -306,6 +306,14 @@ def self_doctor() -> dict[str, Any]:
     h2_ready = all(_resolve(k) for k in _COMMANDS)
     _add("harness2_cli", h2_ready, "6 个 CLI 就绪" if h2_ready else "未安装（可选；cm_harness2_* 工具会返回安装指引）")
 
+    # 8) AgentPilot 教练模块（V0.8.1，本地免 key，始终可用）
+    try:
+        from . import agentpilot
+        ap = agentpilot.doctor()
+        _add("agentpilot_coach", ap["ready"], "本地教练闭环就绪（免 key）" if ap["ready"] else "vault 不可用")
+    except Exception as exc:  # noqa: BLE001
+        _add("agentpilot_coach", False, f"教练模块异常：{exc}")
+
     errors = [c for c in checks if not c["ok"] and c["name"] in ("vault_writable", "config_perm", "git")]
     warns = [c for c in checks if not c["ok"] and c not in errors]
     level = "error" if errors else ("warn" if warns else "ok")
@@ -316,6 +324,8 @@ def self_doctor() -> dict[str, Any]:
                 advice.append("需要云端镜像：cm_github_setup(repo, token, branch) 或在 Web 控制台「出库」页绑定。")
             elif c["name"] == "harness2_cli":
                 advice.append("需要外壳优化：按 INSTALL_HINT 安装 Harness² CLI（本地 stdio 模式使用最佳）。")
+            elif c["name"] == "agentpilot_coach":
+                advice.append("需要教练省 token：确认 vault 可写；cm_agentpilot_brief 本地免 key 可用。")
     return {
         "level": level,
         "version": __version__,

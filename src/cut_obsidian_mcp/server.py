@@ -12,8 +12,9 @@ from mcp.server.mcpserver import MCPServer
 
 from . import __version__
 from .elicitation import autosync_setup_middleware
-from .modules import autosync, brain, corrections, github_sync, handoff, harness, lessons, memory, obsidian, skillcraft, summarize
+from .modules import agentpilot, autosync, brain, corrections, github_sync, handoff, harness, lessons, memory, obsidian, skillcraft, summarize
 from .modules.harness import STANDING_ORDERS
+from .modules.agentpilot import STANDING_ORDERS as AGENTPILOT_STANDING_ORDERS
 
 mcp = MCPServer(
     name="cut-obsidian-mcp",
@@ -41,6 +42,8 @@ mcp = MCPServer(
         "   若你的客户端不支持 elicitation，则用你的界面索要这些项，再调用 cm_autosync_setup(repo, token, agent_id) 完成配置。\n"
         "   配置后调用 cm_autosync_install 注册系统定时任务（脱离会话）。token 只存本地 0600 文件，绝不回显、不入日志。\n\n"
         + STANDING_ORDERS
+        + "\n"
+        + AGENTPILOT_STANDING_ORDERS
     ),
 )
 
@@ -338,10 +341,53 @@ def cm_autosync_run(force: bool = False) -> dict[str, Any]:
     return autosync.sync_once(force=force)
 
 
+# ---------- ⑫ AgentPilot 策略教练嫁接（V0.8.1，本地免 key）----------
+@mcp.tool()
+def cm_agentpilot_brief(task: str, agent: str | None = None, category: str | None = None, top_k: int = 5) -> dict[str, Any]:
+    """开工前教练简报：把第二大脑相关证据压成「下一步建议 + 必避坑 + 预算提示」，省 token。"""
+    return agentpilot.brief(task, agent, category, top_k)
+
+
+@mcp.tool()
+def cm_agentpilot_next_move(task: str = "", budget: int = 3, agent: str | None = None, category: str | None = None) -> dict[str, Any]:
+    """基于历史试错成功率给出「继续 / 换方向 / 收手」建议与预算分配（纯本地统计）。"""
+    return agentpilot.next_move(task, budget, agent, category)
+
+
+@mcp.tool()
+def cm_agentpilot_trial_log(approach: str, outcome: str = "", success: bool = True, cost_tokens: int = 0, agent: str | None = None, category: str | None = None) -> dict[str, Any]:
+    """记录一次策略试错（方向/结果/是否有效/花费），沉淀回第二大脑供下次决策。"""
+    return agentpilot.trial_log(approach, outcome, success, cost_tokens, agent, category)
+
+
+@mcp.tool()
+def cm_agentpilot_policy(agent: str | None = None, top_k: int = 10) -> dict[str, Any]:
+    """策略统计：各方向成功率与推荐保留/弃用建议（纯本地）。"""
+    return agentpilot.policy(agent, top_k)
+
+
+@mcp.tool()
+def cm_agentpilot_doctor() -> dict[str, Any]:
+    """AgentPilot 教练体检：vault/索引/专属分支/试错数/本体是否安装。"""
+    return agentpilot.doctor()
+
+
+@mcp.tool()
+def cm_agentpilot_install() -> str:
+    """返回真实 AgentPilot skill 安装指引 + 本插件教练闭环用法。"""
+    return agentpilot.install_guide()
+
+
 @mcp.resource("harness2://usage")
 def harness2_usage() -> str:
     """Harness² 完整使用手册（安装 / demo / 基准 / 参数 / 成本与安全注意事项）。"""
     return harness.usage_text()
+
+
+@mcp.resource("agentpilot://usage")
+def agentpilot_usage() -> str:
+    """AgentPilot 教练嫁接使用手册（省 token 闭环 / 工具 / 双铁律）。"""
+    return agentpilot.usage_text()
 
 
 def main() -> None:

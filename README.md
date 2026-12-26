@@ -3,11 +3,12 @@
 一体化 **第二大脑** MCP 服务器：**自动记忆 + 自动总结 + 踩坑本(errlore式) + 纠错台账(AgentRecall式) + Obsidian 嫁接(obsidian-mcp式) + 会话交接(session-handoff式) + 技能沉淀(session-to-skill式) + GitHub 私有仓库实时同步 + Harness² 外壳优化（递归优化提示词/护栏/记忆/工具指导）**。
 免费、免 API key、纯本地，一套工具接入所有支持 MCP 的 Agent（Claude Code / Cursor / Codex / OpenCode / Gemini CLI / 豆包工作台等）。
 
-> 当前状态：**V0.8.0**（38 工具，GitHub 仓库 `cuohuatang/cht-obsidian-mcp`；自动同步默认目标仓库 `cuohuatang/obsidian`）。
+> 当前状态：**V0.8.1**（44 工具，GitHub 仓库 `cuohuatang/cht-obsidian-mcp`；自动同步默认目标仓库 `cuohuatang/obsidian`）。
+> **V0.8.1 嫁接 AgentPilot 策略教练**（HKUDS/AgentPilot，MIT）：把「给现有 Agent 当教练、省 token」用第二大脑本地免 key 落地——开工前 `cm_agentpilot_brief` 拿「下一步建议+必避坑+预算提示」，配合 `cm_agentpilot_next_move` / `trial_log` / `policy` 形成「尝试→反馈→下一步」闭环，纯本地统计不花 token。同生态定位：AgentPilot=教练省 token、Hermes=常驻自治框架、Songe=本地模型空闲蒸馏适配器，三者互补。
 > **两条铁律（V0.8，不可更改）**：① **只推不拉**——插件只把本地 vault 的 markdown 笔记**单向推送**到 GitHub 知识库仓库，**永不从仓库拉取内容**，本地 vault 是唯一真相源，远端只是接收端（已移除 `cm_github_pull`）；② **互不覆盖**——每个 agent 只推送到自己的专属分支 `agents/<agent_id>`（如 `agents/claude-code`、`agents/doubao`），独占分支，force push 绝不覆盖其他 agent 的知识库。
 > 自动同步：守护线程随服务启动，**推送频率写死每 120 分钟一次、自动静默**；首次配置仓库 + token + 可选 agent_id（不填用机器名），支持 **MCP elicitation 自动弹窗**（agent 首次调用工具时若未配置，自动弹原生表单收集，客户端需支持该能力；不支持则退回 `cut-obsidian-sync setup` 向导）；详见[通用接入配置.md](通用接入配置.md)第五节。
 > V0.3 核心 = **第二大脑 + 云端推送**：智能体工作时后台自动消化其各分类项目 → 提炼/总结/萃取成工作流 → 打标签 → 双链 → 单向上传 GitHub 仓库。（V0.8 起为纯推送 + 每 agent 独立分支模型，多智能体共用仓库互不覆盖。）
-> V0.5 起提供**云端多用户版**（GitHub OAuth 登录、每用户隔离、即存即推、即焚），V0.6 **嫁接 Harness²**（Google Research 递归 Agent Harness 优化框架）：`cm_harness2_*` 7 工具 + `cm_doctor` 自体检，优化经验闭环沉淀回第二大脑。完整设计见 [DESIGN.md](DESIGN.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)，第三方署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+> V0.5 起提供**云端多用户版**（GitHub OAuth 登录、每用户隔离、即存即推、即焚），V0.6 **嫁接 Harness²**（Google Research 递归 Agent Harness 优化框架）：`cm_harness2_*` 7 工具 + `cm_doctor` 自体检，优化经验闭环沉淀回第二大脑；V0.8.1 **嫁接 AgentPilot 策略教练**（HKUDS/AgentPilot）：`cm_agentpilot_*` 6 工具，本地免 key 省 token 闭环。完整设计见 [DESIGN.md](DESIGN.md)，版本记录见 [CHANGELOG.md](CHANGELOG.md)，第三方署名见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 快速开始
 
@@ -39,7 +40,7 @@ Claude Code：`claude mcp add cut-obsidian -- uvx cut-obsidian-mcp`，或写入 
 
 环境变量均可编辑：`CUT_OBSIDIAN_HOME`、`CUT_OBSIDIAN_VAULT_PATH`、`CUT_OBSIDIAN_INDEX_PATH`、`CUT_OBSIDIAN_GITHUB_REPO/TOKEN/BRANCH`、`CUT_OBSIDIAN_AGENT_ID`（本机智能体标识，决定专属分支 `agents/<id>`，多个 agent 填不同值即互不覆盖）。token 也可经 `cm_github_setup` 写入本地 0600 文件，不强制放环境变量。
 
-## 工具一览（39 个）
+## 工具一览（44 个）
 
 | 模块 | 工具 |
 |---|---|
@@ -55,6 +56,7 @@ Claude Code：`claude mcp add cut-obsidian -- uvx cut-obsidian-mcp`，或写入 
 | **自体检（V0.6）** | `cm_doctor` |
 | **Harness² 嫁接（V0.6）** | `cm_harness2_doctor` `cm_harness2_demo` `cm_harness2_setup` `cm_harness2_check` `cm_harness2_run` `cm_harness2_judge` `cm_harness2_report`（另提供 `harness2://usage` 资源） |
 | **每 120 分钟自动静默同步（V0.7）** | `cm_autosync_status` `cm_autosync_setup` `cm_autosync_install` `cm_autosync_uninstall` `cm_autosync_run` |
+| **AgentPilot 策略教练（V0.8.1，本地免 key）** | `cm_agentpilot_brief` `cm_agentpilot_next_move` `cm_agentpilot_trial_log` `cm_agentpilot_policy` `cm_agentpilot_doctor` `cm_agentpilot_install`（另提供 `agentpilot://usage` 资源） |
 
 ## V0.3 核心玩法：第二大脑 + GitHub 私有仓库实时同步
 
